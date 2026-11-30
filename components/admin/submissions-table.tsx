@@ -78,6 +78,8 @@ const dateOnlyFormat = new Intl.DateTimeFormat("tr-TR", {
   dateStyle: "short",
 });
 
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
 const committeeName = (id: string) => {
   if (!id || id === "Admin" || id === "—") return "—";
   const found = committees.find((c) => c.id === id);
@@ -137,6 +139,19 @@ export function SubmissionsTable<T extends Row>({
   const [emailAssignedCommittee, setEmailAssignedCommittee] = useState("");
   const [emailCustomNote, setEmailCustomNote] = useState("");
   const [emailSending, setEmailSending] = useState(false);
+
+  // Toplu Karar E-postası Modalı
+  const [bulkOpen, setBulkOpen] = useState(false);
+  const [bulkDecision, setBulkDecision] = useState<"kabul" | "red">("kabul");
+  const [bulkNote, setBulkNote] = useState("");
+  const [bulkRunning, setBulkRunning] = useState(false);
+  const [bulkProgress, setBulkProgress] = useState({
+    total: 0,
+    done: 0,
+    sent: 0,
+    failed: 0,
+  });
+  const bulkCancelRef = useRef(false);
 
   function openEmailModal(type: "kabul" | "red") {
     if (!selectedRow) return;
@@ -219,6 +234,101 @@ export function SubmissionsTable<T extends Row>({
       });
     } finally {
       setEmailSending(false);
+    }
+  }
+
+  /**
+   * Mevcut filtreye uyan adaylara karar e-postasını sırayla gönderir.
+   * Resend günlük kotası dolduğunda döngü kendiliğinden durur; gitmeyenler
+   * "gönderilmedi" olarak kalır ve 00:00 UTC (03:00 TSİ) sonrası tekrar denenebilir.
+   */
+  async function sendDecisionBatch() {
+    const db = getDb();
+    const targets = bulkTargets;
+    if (targets.length === 0) return;
+
+    bulkCancelRef.current = false;
+    setBulkRunning(true);
+    setBulkProgress({ total: targets.length, done: 0, sent: 0, failed: 0 });
+
+    let sent = 0;
+    let failed = 0;
+    let quotaHit = false;
+
+    for (let i = 0; i < targets.length; i++) {
+      if (bulkCancelRef.current) break;
+
+      const row = targets[i];
+      const email = String(row.email || "");
+      const name = String(row.name || row.person || "");
+      const choices = Array.isArray(row.choices) ? (row.choices as string[]) : [];
+      const committee =
+        bulkDecision === "kabul"
+          ? String(row.assignedCommittee || choices[0] || "")
+          : undefined;
+
+      try {
+        const res = await fetch("/api/mail/send-decision", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            applicationId: row.id,
+            name,
+            email,
+            applicantType: String(row.applicantType || "delege"),
+            decision: bulkDecision,
+            assignedCommittee: committee,
+            customNote: bulkNote.trim(),
+          }),
+        });
+
+        const data = (await res.json().catch(() => null)) as
+          | { success?: boolean; error?: string }
+          | null;
+
+        if (!res.ok || !data?.success) {
+          const message = String(data?.error || "E-posta gönderilemedi.");
+          if (/quota/i.test(message)) {
+            quotaHit = true;
+            break;
+          }
+          failed++;
+        } else {
+          if (db) {
+            const updateData: Record<string, unknown> = {
+              decisionEmailSent: true,
+              decisionEmailType: bulkDecision,
+              decisionEmailSentAt: new Date().toISOString(),
+              status: bulkDecision,
+            };
+            if (committee) updateData.assignedCommittee = committee;
+            await updateDoc(doc(db, path, row.id), updateData);
+          }
+          sent++;
+        }
+      } catch {
+        failed++;
+      }
+
+      setBulkProgress({ total: targets.length, done: i + 1, sent, failed });
+      await sleep(250);
+    }
+
+    setBulkRunning(false);
+
+    if (quotaHit) {
+      toast.error("Resend günlük kotası doldu", {
+        description: `${sent} mail gönderildi, kalanlar gönderilmedi. Kota 00:00 UTC (03:00 TSİ) sonrası sıfırlanır; sonra aynı filtreyle tekrar başlatın.`,
+      });
+    } else if (bulkCancelRef.current) {
+      toast.warning(`Durduruldu: ${sent} mail gönderildi.`);
+    } else {
+      toast.success(
+        `${sent} mail gönderildi${failed ? `, ${failed} tanesi başarısız` : ""}.`,
+        failed
+          ? { description: "Başarısız olanlar gönderilmedi olarak işaretli kaldı." }
+          : undefined
+      );
     }
   }
 
@@ -416,6 +526,11 @@ export function SubmissionsTable<T extends Row>({
       );
     });
   }, [rows, search, statusFilter, committeeFilter, roleFilter, searchKeys, isDelegate]);
+
+  /** Toplu gönderim hedefi: filtreye uyan, e-postası olan ve henüz mail gitmemiş adaylar. */
+  const bulkTargets = filtered.filter(
+    (row) => Boolean(row.email) && !row.decisionEmailSent
+  );
 
   // İstatistikler
   const counts = useMemo(
@@ -1130,6 +1245,24 @@ export function SubmissionsTable<T extends Row>({
             )}
           </div>
 
+          {/* Toplu E-posta Butonu */}
+          {isDelegate && filtered.length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                setBulkProgress({ total: 0, done: 0, sent: 0, failed: 0 });
+                setBulkNote("");
+                setBulkOpen(true);
+              }}
+              title="Mevcut filtreye uyan adaylara karar e-postası gönder"
+              className="inline-flex h-9.5 items-center gap-1.5 rounded-lg border border-accent/40 bg-accent/10 px-3 text-[12.5px] font-semibold text-accent transition-colors hover:bg-accent/20"
+            >
+              <Send className="size-3.5" />
+              <span className="hidden sm:inline">Toplu Mail</span>
+              <span className="sm:hidden">Mail</span>
+            </button>
+          )}
+
           {/* Toplu Silme Butonu */}
           {filtered.length > 0 && (
             <button
@@ -1450,6 +1583,169 @@ export function SubmissionsTable<T extends Row>({
           </div>
         )}
       </div>
+
+      {/* 4. TOPLU E-POSTA MODALI */}
+      {bulkOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm animate-in fade-in duration-200"
+          onClick={() => {
+            if (!bulkRunning) setBulkOpen(false);
+          }}
+        >
+          <div
+            className="w-full max-w-lg rounded-2xl border border-border bg-card p-6 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <h3 className="text-lg font-bold text-foreground">Toplu sonuç e-postası</h3>
+                <p className="mt-1 text-[12.5px] text-muted-foreground">
+                  Mevcut filtreye uyan adaylara tek tek gönderilir. Aynı kişiye ikinci kez
+                  gönderilmez.
+                </p>
+              </div>
+              {!bulkRunning && (
+                <button
+                  type="button"
+                  onClick={() => setBulkOpen(false)}
+                  className="rounded-lg border border-border p-1.5 text-muted-foreground transition-colors hover:text-foreground"
+                >
+                  <X className="size-4" />
+                </button>
+              )}
+            </div>
+
+            {/* Karar seçimi */}
+            <div className="mt-4 flex gap-2">
+              <button
+                type="button"
+                disabled={bulkRunning}
+                onClick={() => setBulkDecision("kabul")}
+                className={cn(
+                  "inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-[12.5px] font-semibold transition-colors",
+                  bulkDecision === "kabul"
+                    ? "bg-emerald-600 text-white"
+                    : "border border-emerald-500/30 text-emerald-400 hover:bg-emerald-500/10"
+                )}
+              >
+                <CheckCircle2 className="size-3.5" />
+                Kabul maili
+              </button>
+              <button
+                type="button"
+                disabled={bulkRunning}
+                onClick={() => setBulkDecision("red")}
+                className={cn(
+                  "inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-[12.5px] font-semibold transition-colors",
+                  bulkDecision === "red"
+                    ? "bg-rose-600 text-white"
+                    : "border border-rose-500/30 text-rose-400 hover:bg-rose-500/10"
+                )}
+              >
+                <XCircle className="size-3.5" />
+                Red maili
+              </button>
+            </div>
+
+            {bulkProgress.total === 0 && (
+              <>
+                <div className="mt-3 rounded-lg border border-border bg-white/[0.02] p-3 text-[12.5px] text-muted-foreground">
+                  <div className="text-foreground">
+                    Hedef: <strong>{bulkTargets.length}</strong> aday
+                  </div>
+                  <div className="mt-0.5">
+                    E-postası olmayan veya daha önce gönderilmiş{" "}
+                    {filtered.length - bulkTargets.length} kayıt atlanır.
+                    {bulkDecision === "kabul" &&
+                      " Kabul mailinde her adayın kendi komitesi kullanılır."}
+                  </div>
+                </div>
+
+                <label className="mt-3 block text-[12px] font-medium text-muted-foreground">
+                  Ortak not (isteğe bağlı)
+                </label>
+                <textarea
+                  value={bulkNote}
+                  onChange={(e) => setBulkNote(e.target.value)}
+                  disabled={bulkRunning}
+                  rows={2}
+                  placeholder="Tüm alıcılara eklenecek kısa not…"
+                  className="mt-1 w-full rounded-lg border border-input bg-transparent px-3 py-2 text-[13px] text-foreground outline-none focus:border-accent"
+                />
+
+                <p className="mt-3 text-[11.5px] leading-relaxed text-amber-400/90">
+                  Resend ücretsiz planda günde 100 mail: kota dolduğunda gönderim otomatik
+                  durur, gitmeyenler gönderilmedi olarak kalır.
+                </p>
+
+                <div className="mt-4 flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setBulkOpen(false)}
+                    className="flex-1 rounded-lg border border-border px-3 py-2 text-[13px] font-medium text-muted-foreground hover:text-foreground"
+                  >
+                    Vazgeç
+                  </button>
+                  <button
+                    type="button"
+                    disabled={bulkTargets.length === 0}
+                    onClick={sendDecisionBatch}
+                    className="flex-1 rounded-lg bg-foreground px-3 py-2 text-[13px] font-semibold text-background disabled:opacity-40"
+                  >
+                    {bulkTargets.length} maili gönder
+                  </button>
+                </div>
+              </>
+            )}
+
+            {bulkProgress.total > 0 && (
+              <div className="mt-4">
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/10">
+                  <div
+                    className="h-full rounded-full bg-accent transition-all"
+                    style={{
+                      width: `${Math.round(
+                        (bulkProgress.done / Math.max(bulkProgress.total, 1)) * 100
+                      )}%`,
+                    }}
+                  />
+                </div>
+                <div className="mt-2 flex justify-between text-[12px] text-muted-foreground">
+                  <span>
+                    {bulkProgress.done} / {bulkProgress.total} işlendi
+                  </span>
+                  <span>
+                    {bulkProgress.sent} gönderildi
+                    {bulkProgress.failed > 0 && ` · ${bulkProgress.failed} başarısız`}
+                  </span>
+                </div>
+
+                <div className="mt-4 flex gap-2">
+                  {bulkRunning ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        bulkCancelRef.current = true;
+                      }}
+                      className="flex-1 rounded-lg border border-rose-500/30 px-3 py-2 text-[13px] font-semibold text-rose-400 hover:bg-rose-500/10"
+                    >
+                      Durdur
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setBulkOpen(false)}
+                      className="flex-1 rounded-lg bg-foreground px-3 py-2 text-[13px] font-semibold text-background"
+                    >
+                      Kapat
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* 4. DETAY YAN PANELİ / MODAL */}
       {selectedRow && (
