@@ -258,20 +258,6 @@ export function Apply() {
         setSavedApp(payload);
         setSent(true);
 
-        // Adaya arka planda otomatik teyit e-postası gönder
-        fetch("/api/mail/application-received", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            name: trimmedName,
-            email: trimmedEmail,
-            applicantType,
-            choices: effectiveChoices,
-          }),
-        }).catch((err) => {
-          console.warn("[Apply] Otomatik teyit e-postası gönderilemedi:", err);
-        });
-
         toast.success("Başvurunuz başarıyla alındı!", {
           description: "Sonuçlar e-posta adresinize bildirilecektir.",
         });
