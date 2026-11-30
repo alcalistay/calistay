@@ -140,11 +140,13 @@ export function SubmissionsTable<T extends Row>({
   const [emailCustomNote, setEmailCustomNote] = useState("");
   const [emailSending, setEmailSending] = useState(false);
 
-  // Toplu Karar E-postası Modalı
-  const [bulkOpen, setBulkOpen] = useState(false);
-  const [bulkDecision, setBulkDecision] = useState<"kabul" | "red">("kabul");
+  // Toplu Karar E-postası: kabul ve red ayrı düğmelerden, ayrı ayrı başlatılır.
+  // null = modal kapalı. Değer yalnızca hangi düğmeye basıldıysa onu taşır ve
+  // modal içinde değiştirilemez.
+  const [bulkDecision, setBulkDecision] = useState<"kabul" | "red" | null>(null);
   const [bulkNote, setBulkNote] = useState("");
   const [bulkRunning, setBulkRunning] = useState(false);
+  const [bulkConfirmed, setBulkConfirmed] = useState(false);
   const [bulkProgress, setBulkProgress] = useState({
     total: 0,
     done: 0,
@@ -152,6 +154,14 @@ export function SubmissionsTable<T extends Row>({
     failed: 0,
   });
   const bulkCancelRef = useRef(false);
+  const bulkOpen = bulkDecision !== null;
+
+  function openBulkModal(decision: "kabul" | "red") {
+    setBulkDecision(decision);
+    setBulkNote("");
+    setBulkConfirmed(false);
+    setBulkProgress({ total: 0, done: 0, sent: 0, failed: 0 });
+  }
 
   function openEmailModal(type: "kabul" | "red") {
     if (!selectedRow) return;
@@ -238,12 +248,15 @@ export function SubmissionsTable<T extends Row>({
   }
 
   /**
-   * Mevcut filtreye uyan adaylara karar e-postasını sırayla gönderir.
+   * Yalnızca durumu kabul (veya red) olarak işaretlenmiş adaylara karar
+   * e-postasını sırayla gönderir. Hedef, ekrandaki filtreden bağımsızdır.
    * Resend günlük kotası dolduğunda döngü kendiliğinden durur; gitmeyenler
    * "gönderilmedi" olarak kalır ve 00:00 UTC (03:00 TSİ) sonrası tekrar denenebilir.
    */
   async function sendDecisionBatch() {
     const db = getDb();
+    const decision = bulkDecision;
+    if (!decision) return;
     const targets = bulkTargets;
     if (targets.length === 0) return;
 
@@ -263,7 +276,7 @@ export function SubmissionsTable<T extends Row>({
       const name = String(row.name || row.person || "");
       const choices = Array.isArray(row.choices) ? (row.choices as string[]) : [];
       const committee =
-        bulkDecision === "kabul"
+        decision === "kabul"
           ? String(row.assignedCommittee || choices[0] || "")
           : undefined;
 
@@ -276,7 +289,7 @@ export function SubmissionsTable<T extends Row>({
             name,
             email,
             applicantType: String(row.applicantType || "delege"),
-            decision: bulkDecision,
+            decision,
             assignedCommittee: committee,
             customNote: bulkNote.trim(),
           }),
@@ -297,9 +310,9 @@ export function SubmissionsTable<T extends Row>({
           if (db) {
             const updateData: Record<string, unknown> = {
               decisionEmailSent: true,
-              decisionEmailType: bulkDecision,
+              decisionEmailType: decision,
               decisionEmailSentAt: new Date().toISOString(),
-              status: bulkDecision,
+              status: decision,
             };
             if (committee) updateData.assignedCommittee = committee;
             await updateDoc(doc(db, path, row.id), updateData);
@@ -527,10 +540,25 @@ export function SubmissionsTable<T extends Row>({
     });
   }, [rows, search, statusFilter, committeeFilter, roleFilter, searchKeys, isDelegate]);
 
-  /** Toplu gönderim hedefi: filtreye uyan, e-postası olan ve henüz mail gitmemiş adaylar. */
-  const bulkTargets = filtered.filter(
-    (row) => Boolean(row.email) && !row.decisionEmailSent
+  /**
+   * Toplu gönderim hedefleri. Ekrandaki arama/filtre durumundan BAĞIMSIZDIR:
+   * bir adaya yalnızca kendi kararı (kabul/red) için mail gider.
+   */
+  const bulkQueue = useMemo(
+    () => ({
+      kabul: rows.filter(
+        (row) =>
+          row.status === "kabul" && Boolean(row.email) && !row.decisionEmailSent,
+      ),
+      red: rows.filter(
+        (row) =>
+          row.status === "red" && Boolean(row.email) && !row.decisionEmailSent,
+      ),
+    }),
+    [rows],
   );
+
+  const bulkTargets = bulkDecision ? bulkQueue[bulkDecision] : [];
 
   // İstatistikler
   const counts = useMemo(
@@ -1245,22 +1273,44 @@ export function SubmissionsTable<T extends Row>({
             )}
           </div>
 
-          {/* Toplu E-posta Butonu */}
-          {isDelegate && filtered.length > 0 && (
-            <button
-              type="button"
-              onClick={() => {
-                setBulkProgress({ total: 0, done: 0, sent: 0, failed: 0 });
-                setBulkNote("");
-                setBulkOpen(true);
-              }}
-              title="Mevcut filtreye uyan adaylara karar e-postası gönder"
-              className="inline-flex h-9.5 items-center gap-1.5 rounded-lg border border-accent/40 bg-accent/10 px-3 text-[12.5px] font-semibold text-accent transition-colors hover:bg-accent/20"
-            >
-              <Send className="size-3.5" />
-              <span className="hidden sm:inline">Toplu Mail</span>
-              <span className="sm:hidden">Mail</span>
-            </button>
+          {/* Toplu Karar E-postası: kabul ve red tamamen ayrı düğmeler */}
+          {isDelegate && rows.length > 0 && (
+            <>
+              <button
+                type="button"
+                disabled={bulkQueue.kabul.length === 0}
+                onClick={() => openBulkModal("kabul")}
+                title={
+                  bulkQueue.kabul.length === 0
+                    ? "Durumu kabul olan ve henüz mail gönderilmemiş aday yok"
+                    : "Yalnızca durumu kabul olan adaylara kabul maili gönder"
+                }
+                className="inline-flex h-9.5 items-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 text-[12.5px] font-semibold text-emerald-400 transition-colors hover:bg-emerald-500/20 disabled:cursor-not-allowed disabled:opacity-35"
+              >
+                <CheckCircle2 className="size-3.5" />
+                <span className="hidden sm:inline">
+                  Kabul maili ({bulkQueue.kabul.length})
+                </span>
+                <span className="sm:hidden">Kabul ({bulkQueue.kabul.length})</span>
+              </button>
+              <button
+                type="button"
+                disabled={bulkQueue.red.length === 0}
+                onClick={() => openBulkModal("red")}
+                title={
+                  bulkQueue.red.length === 0
+                    ? "Durumu red olan ve henüz mail gönderilmemiş aday yok"
+                    : "Yalnızca durumu red olan adaylara red maili gönder"
+                }
+                className="inline-flex h-9.5 items-center gap-1.5 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 text-[12.5px] font-semibold text-rose-400 transition-colors hover:bg-rose-500/20 disabled:cursor-not-allowed disabled:opacity-35"
+              >
+                <XCircle className="size-3.5" />
+                <span className="hidden sm:inline">
+                  Red maili ({bulkQueue.red.length})
+                </span>
+                <span className="sm:hidden">Red ({bulkQueue.red.length})</span>
+              </button>
+            </>
           )}
 
           {/* Toplu Silme Butonu */}
@@ -1584,12 +1634,12 @@ export function SubmissionsTable<T extends Row>({
         )}
       </div>
 
-      {/* 4. TOPLU E-POSTA MODALI */}
+      {/* 4. TOPLU KARAR E-POSTASI MODALI (kabul ve red ayrı ayrı) */}
       {bulkOpen && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm animate-in fade-in duration-200"
           onClick={() => {
-            if (!bulkRunning) setBulkOpen(false);
+            if (!bulkRunning) setBulkDecision(null);
           }}
         >
           <div
@@ -1598,16 +1648,21 @@ export function SubmissionsTable<T extends Row>({
           >
             <div className="flex items-start justify-between gap-4">
               <div>
-                <h3 className="text-lg font-bold text-foreground">Toplu sonuç e-postası</h3>
+                <h3 className="text-lg font-bold text-foreground">
+                  {bulkDecision === "kabul"
+                    ? "Kabul edilenlere e-posta"
+                    : "Reddedilenlere e-posta"}
+                </h3>
                 <p className="mt-1 text-[12.5px] text-muted-foreground">
-                  Mevcut filtreye uyan adaylara tek tek gönderilir. Aynı kişiye ikinci kez
-                  gönderilmez.
+                  {bulkDecision === "kabul"
+                    ? "Yalnızca durumu kabul olan ve daha önce kabul maili almamış adaylara gönderilir."
+                    : "Yalnızca durumu red olan ve daha önce red maili almamış adaylara gönderilir."}
                 </p>
               </div>
               {!bulkRunning && (
                 <button
                   type="button"
-                  onClick={() => setBulkOpen(false)}
+                  onClick={() => setBulkDecision(null)}
                   className="rounded-lg border border-border p-1.5 text-muted-foreground transition-colors hover:text-foreground"
                 >
                   <X className="size-4" />
@@ -1615,50 +1670,47 @@ export function SubmissionsTable<T extends Row>({
               )}
             </div>
 
-            {/* Karar seçimi */}
-            <div className="mt-4 flex gap-2">
-              <button
-                type="button"
-                disabled={bulkRunning}
-                onClick={() => setBulkDecision("kabul")}
-                className={cn(
-                  "inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-[12.5px] font-semibold transition-colors",
-                  bulkDecision === "kabul"
-                    ? "bg-emerald-600 text-white"
-                    : "border border-emerald-500/30 text-emerald-400 hover:bg-emerald-500/10"
-                )}
-              >
-                <CheckCircle2 className="size-3.5" />
-                Kabul maili
-              </button>
-              <button
-                type="button"
-                disabled={bulkRunning}
-                onClick={() => setBulkDecision("red")}
-                className={cn(
-                  "inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-[12.5px] font-semibold transition-colors",
-                  bulkDecision === "red"
-                    ? "bg-rose-600 text-white"
-                    : "border border-rose-500/30 text-rose-400 hover:bg-rose-500/10"
-                )}
-              >
-                <XCircle className="size-3.5" />
-                Red maili
-              </button>
-            </div>
 
             {bulkProgress.total === 0 && (
               <>
-                <div className="mt-3 rounded-lg border border-border bg-white/[0.02] p-3 text-[12.5px] text-muted-foreground">
-                  <div className="text-foreground">
-                    Hedef: <strong>{bulkTargets.length}</strong> aday
+                <div className="mt-4 rounded-lg border border-border bg-white/[0.02] p-3">
+                  <div className="flex items-baseline justify-between">
+                    <span className="text-[12.5px] text-muted-foreground">Hedef alıcı</span>
+                    <span className="tnum text-lg font-bold text-foreground">
+                      {bulkTargets.length}
+                    </span>
                   </div>
-                  <div className="mt-0.5">
-                    E-postası olmayan veya daha önce gönderilmiş{" "}
-                    {filtered.length - bulkTargets.length} kayıt atlanır.
+                  {bulkTargets.length > 0 && (
+                    <ul className="mt-2 space-y-1 border-t border-border pt-2">
+                      {bulkTargets.slice(0, 6).map((row) => (
+                        <li
+                          key={row.id}
+                          className="truncate text-[12px] text-muted-foreground"
+                        >
+                          {String(row.name ?? row.person ?? "İsimsiz")} ·{" "}
+                          <span className="text-foreground/80">{String(row.email)}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {bulkTargets.length > 6 && (
+                    <p className="mt-1 text-[11.5px] text-muted-foreground">
+                      …ve {bulkTargets.length - 6} kişi daha
+                    </p>
+                  )}
+                  {bulkTargets.length === 0 && (
+                    <p className="mt-1 text-[12px] text-rose-400">
+                      {bulkDecision === "kabul"
+                        ? "Durumu kabul olan ve henüz mail gönderilmemiş aday yok."
+                        : "Durumu red olan ve henüz mail gönderilmemiş aday yok."}
+                    </p>
+                  )}
+                  <p className="mt-2 border-t border-border pt-2 text-[11.5px] leading-relaxed text-muted-foreground">
+                    Ekrandaki arama ve filtre ne olursa olsun yalnızca bu liste
+                    gönderilir. Aynı kişiye ikinci kez mail gitmez.
                     {bulkDecision === "kabul" &&
                       " Kabul mailinde her adayın kendi komitesi kullanılır."}
-                  </div>
+                  </p>
                 </div>
 
                 <label className="mt-3 block text-[12px] font-medium text-muted-foreground">
@@ -1678,21 +1730,37 @@ export function SubmissionsTable<T extends Row>({
                   durur, gitmeyenler gönderilmedi olarak kalır.
                 </p>
 
+                <label className="mt-3 flex items-start gap-2 text-[12px] leading-relaxed text-muted-foreground">
+                  <input
+                    type="checkbox"
+                    checked={bulkConfirmed}
+                    onChange={(e) => setBulkConfirmed(e.target.checked)}
+                    disabled={bulkRunning || bulkTargets.length === 0}
+                    className={cn(
+                      "mt-0.5 size-3.5",
+                      bulkDecision === "kabul" ? "accent-emerald-500" : "accent-rose-500"
+                    )}
+                  />
+                  Listeyi kontrol ettim; yalnızca yukarıdaki adaylara{" "}
+                  {bulkDecision === "kabul" ? "kabul" : "red"} maili gidecek.
+                </label>
+
                 <div className="mt-4 flex gap-2">
                   <button
                     type="button"
-                    onClick={() => setBulkOpen(false)}
+                    onClick={() => setBulkDecision(null)}
                     className="flex-1 rounded-lg border border-border px-3 py-2 text-[13px] font-medium text-muted-foreground hover:text-foreground"
                   >
                     Vazgeç
                   </button>
                   <button
                     type="button"
-                    disabled={bulkTargets.length === 0}
+                    disabled={bulkTargets.length === 0 || !bulkConfirmed}
                     onClick={sendDecisionBatch}
                     className="flex-1 rounded-lg bg-foreground px-3 py-2 text-[13px] font-semibold text-background disabled:opacity-40"
                   >
-                    {bulkTargets.length} maili gönder
+                    {bulkDecision === "kabul" ? "Kabul" : "Red"} mailini{" "}
+                    {bulkTargets.length} kişiye gönder
                   </button>
                 </div>
               </>
@@ -1734,7 +1802,7 @@ export function SubmissionsTable<T extends Row>({
                   ) : (
                     <button
                       type="button"
-                      onClick={() => setBulkOpen(false)}
+                      onClick={() => setBulkDecision(null)}
                       className="flex-1 rounded-lg bg-foreground px-3 py-2 text-[13px] font-semibold text-background"
                     >
                       Kapat
