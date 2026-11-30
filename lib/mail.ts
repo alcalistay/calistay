@@ -10,6 +10,13 @@ const MAIL_FROM =
   process.env.MAIL_FROM || "ALÇAL'27 Organizasyon Ekibi <onboarding@resend.dev>";
 /** Cevapların düşeceği adres. */
 const CONTACT_EMAIL = process.env.MAIL_REPLY_TO || "alcalistay26@gmail.com";
+/** E-posta istemcileri göreli yolu çözmez; logo ve bağlantılar mutlak adres ister. */
+const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL || "https://alcalistay.com").replace(
+  /\/+$/,
+  ""
+);
+const LOGO_URL = `${SITE_URL}/logo-mail.png`;
+const SITE_LINK = `${SITE_URL}/`;
 
 export type SendEmailResult = {
   success: boolean;
@@ -83,8 +90,34 @@ function getCommitteeName(id: string): string {
   return id;
 }
 
+/** Başvuru sahibinden gelen metin şablona gömülür; kaçış zorunlu. */
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+/** Sitenin lacivert zemin + kısık altın vurgu paleti. */
+const theme = {
+  background: "#0a1019",
+  card: "#101827",
+  inset: "#0c1421",
+  border: "#202b3e",
+  heading: "#f1f4fa",
+  text: "#c3ccdb",
+  muted: "#8a97ac",
+  faint: "#6d7a90",
+  gold: "#d3b273",
+  neutral: "#93a1b8",
+} as const;
+
+const FONT_STACK =
+  "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif";
+
 /**
- * 2. Karar E-postası Şablonu (Kabul veya Red)
+ * Karar E-postası Şablonu (Kabul veya Red)
  */
 export function renderDecisionHtml({
   name,
@@ -108,69 +141,80 @@ export function renderDecisionHtml({
         ? "Admin (İdari Ekip)"
         : "Delege";
 
-  const accentColor = isAccepted ? "#10b981" : "#f43f5e";
-  const badgeText = isAccepted ? "BAŞVURUNUZ KABUL EDİLDİ" : "BAŞVURU SONUCU";
+  const safeName = escapeHtml(name || "");
+  const accent = isAccepted ? theme.gold : theme.neutral;
 
+  const badgeText = isAccepted ? "Başvuru kabul edildi" : "Değerlendirme sonucu";
   const headingText = isAccepted
-    ? "Tebrikler, ALÇAL'27'ye Kabul Edildiniz!"
-    : "ALÇAL'27 Başvuru Değerlendirme Sonucu";
+    ? "Başvurunuz kabul edildi"
+    : "Başvurunuz sonuçlandı";
+  const preheader = isAccepted
+    ? `ALÇAL'27 ${roleName} başvurunuz kabul edildi.${
+        assignedCommittee ? " Komite atamanız e-postada." : ""
+      }`
+    : "ALÇAL'27 başvuru değerlendirme sonucu.";
 
   const committeeDisplay = assignedCommittee
-    ? getCommitteeName(assignedCommittee)
+    ? escapeHtml(getCommitteeName(assignedCommittee))
     : "";
 
   const assignedHtml =
     isAccepted && committeeDisplay
-      ? `<div style="background-color: rgba(16, 185, 129, 0.1); border: 1px solid rgba(16, 185, 129, 0.3); border-radius: 12px; padding: 16px 20px; margin-bottom: 24px; text-align: center;">
-          <span style="font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 1.5px; color: #10b981;">Atandığınız Komite</span>
-          <div style="font-size: 18px; font-weight: 800; color: #ffffff; margin-top: 4px;">${committeeDisplay}</div>
-        </div>`
+      ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 20px;background-color:${theme.inset};border:1px solid ${theme.border};border-radius:6px;">
+          <tr>
+            <td style="padding:13px 16px;font-size:10.5px;font-weight:600;letter-spacing:0.16em;text-transform:uppercase;color:${theme.muted};">Atandığınız komite</td>
+            <td align="right" style="padding:13px 16px;font-size:14.5px;font-weight:600;color:${theme.heading};">${committeeDisplay}</td>
+          </tr>
+        </table>`
       : "";
 
   const customNoteHtml = customNote
-    ? `<div style="background-color: #1e293b; border-left: 3px solid ${accentColor}; border-radius: 0 8px 8px 0; padding: 14px 18px; margin-bottom: 24px;">
-        <span style="font-size: 11px; font-weight: 700; text-transform: uppercase; color: #94a3b8; display: block; margin-bottom: 4px;">Organizasyon Notu:</span>
-        <p style="margin: 0; font-size: 13.5px; color: #f1f5f9; line-height: 1.6;">${customNote.replace(/\n/g, "<br/>")}</p>
-      </div>`
+    ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 20px;">
+        <tr>
+          <td style="padding:2px 0 2px 14px;border-left:2px solid ${accent};">
+            <div style="font-size:10.5px;font-weight:600;letter-spacing:0.16em;text-transform:uppercase;color:${theme.muted};">Organizasyon notu</div>
+            <div style="margin-top:7px;font-size:13.5px;line-height:1.75;color:${theme.text};">${escapeHtml(
+              customNote
+            ).replace(/\n/g, "<br/>")}</div>
+          </td>
+        </tr>
+      </table>`
     : "";
+
+  const paragraph = (html: string, last = false) =>
+    `<p style="margin:0 0 ${last ? 0 : 16}px;font-size:14px;line-height:1.8;color:${theme.text};">${html}</p>`;
 
   const bodyContent = isAccepted
     ? `
-      <p style="margin: 0 0 16px; font-size: 15px; color: #f1f5f9;">
-        Sayın <strong>${name}</strong>,
-      </p>
-      <p style="margin: 0 0 20px; font-size: 14px; color: #cbd5e1; line-height: 1.7;">
-        <strong>ALÇAL'27 (Atatürk Lisesi Çalıştayı 2027)</strong> için yapmış olduğunuz <strong>${roleName}</strong> başvurunuz Akademi ve Organizasyon Kurulumuz tarafından titizlikle değerlendirilmiş ve <strong>memnuniyetle kabul edilmiştir.</strong>
-      </p>
-
+      ${paragraph(`Sayın <strong style="color:${theme.heading};font-weight:600;">${safeName}</strong>,`)}
+      ${paragraph(
+        `<strong style="color:${theme.heading};font-weight:600;">ALÇAL'27 (Atatürk Lisesi Çalıştayı 2027)</strong> için yaptığınız <strong style="color:${theme.heading};font-weight:600;">${escapeHtml(
+          roleName
+        )}</strong> başvurusu Akademi ve Organizasyon Kurulumuz tarafından değerlendirildi ve kabul edildi.`
+      )}
       ${assignedHtml}
-
-      <p style="margin: 0 0 20px; font-size: 13.5px; color: #cbd5e1; line-height: 1.7;">
-        Etkinlik süreci, oturum saatleri, çalışma kılavuzları (study guide) ve katılımcı bilgilendirme rehberimiz ilerleyen günlerde e-posta ve resmî duyuru kanallarımız üzerinden sizinle paylaşılacaktır.
-      </p>
-
+      ${paragraph(
+        "Etkinlik süreci, oturum saatleri, çalışma kılavuzları (study guide) ve katılımcı bilgilendirme rehberimiz ilerleyen günlerde e-posta ve resmî duyuru kanallarımız üzerinden paylaşılacak."
+      )}
       ${customNoteHtml}
-
-      <p style="margin: 0; font-size: 13.5px; color: #94a3b8; line-height: 1.6;">
-        Sizi aramızda görmekten büyük mutluluk duyuyoruz. Verimli, ilham dolu ve dinamik bir çalıştay geçirmek dileğiyle!
-      </p>
+      ${paragraph(
+        "Sizi aramızda görmekten mutluluk duyuyoruz. Verimli ve ilham dolu bir çalıştay geçirmek dileğiyle.",
+        true
+      )}
     `
     : `
-      <p style="margin: 0 0 16px; font-size: 15px; color: #f1f5f9;">
-        Sayın <strong>${name}</strong>,
-      </p>
-      <p style="margin: 0 0 20px; font-size: 14px; color: #cbd5e1; line-height: 1.7;">
-        <strong>ALÇAL'27 (Atatürk Lisesi Çalıştayı 2027)</strong> için göstermiş olduğunuz yoğun ilgi ve kıymetli başvurunuz için teşekkür ederiz.
-      </p>
-      <p style="margin: 0 0 20px; font-size: 13.5px; color: #cbd5e1; line-height: 1.7;">
-        Bu yılki kontenjanlarımızın ve komite kapasitelerimizin sınırlı olması sebebiyle, başvurunuzu bu dönem için ne yazık ki olumlu olarak sonuçlandıramadığımızı üzülerek bildirmek isteriz.
-      </p>
-
+      ${paragraph(`Sayın <strong style="color:${theme.heading};font-weight:600;">${safeName}</strong>,`)}
+      ${paragraph(
+        `<strong style="color:${theme.heading};font-weight:600;">ALÇAL'27 (Atatürk Lisesi Çalıştayı 2027)</strong> için gösterdiğiniz ilgi ve kıymetli başvurunuz için teşekkür ederiz.`
+      )}
+      ${paragraph(
+        "Bu yılki kontenjanlarımız ve komite kapasitelerimiz sınırlı olduğu için başvurunuzu bu dönem olumlu olarak sonuçlandıramadığımızı bildirmek isteriz."
+      )}
       ${customNoteHtml}
-
-      <p style="margin: 0; font-size: 13.5px; color: #94a3b8; line-height: 1.6;">
-        Akademik ve kişisel yolculuğunuzda üstün başarılar diler, gelecekteki çalışmalarımızda ve etkinliklerimizde sizi tekrar aramızda görmekten mutluluk duyarız.
-      </p>
+      ${paragraph(
+        "Akademik ve kişisel yolculuğunuzda başarılar diler, gelecekteki çalışmalarımızda sizi tekrar aramızda görmekten mutluluk duyarız.",
+        true
+      )}
     `;
 
   return `
@@ -179,50 +223,72 @@ export function renderDecisionHtml({
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="dark">
+  <meta name="supported-color-schemes" content="dark">
   <title>${headingText}</title>
 </head>
-<body style="margin: 0; padding: 0; background-color: #080d1a; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #f1f5f9; line-height: 1.6;">
-  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color: #080d1a; padding: 30px 15px;">
+<body style="margin:0;padding:0;background-color:${theme.background};font-family:${FONT_STACK};">
+  <div style="display:none;max-height:0;max-width:0;overflow:hidden;opacity:0;color:transparent;font-size:1px;line-height:1px;">${preheader}</div>
+
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${theme.background}" style="background-color:${theme.background};">
     <tr>
-      <td align="center">
-        <!-- Ana Kart -->
-        <table role="presentation" width="100%" style="max-width: 580px; background-color: #0f172a; border: 1px solid #1e293b; border-radius: 16px; overflow: hidden; box-shadow: 0 10px 25px rgba(0,0,0,0.5);">
-          
-          <!-- Üst Vurgu Çizgisi -->
-          <tr>
-            <td height="4" style="background: ${accentColor};"></td>
-          </tr>
+      <td align="center" style="padding:40px 16px 48px;">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:560px;font-family:${FONT_STACK};">
 
-          <!-- Başlık Alanı -->
+          <!-- Marka -->
           <tr>
-            <td style="padding: 36px 32px 24px; text-align: center; border-bottom: 1px solid #1e293b;">
-              <span style="display: inline-block; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 2px; color: ${accentColor}; margin-bottom: 8px;">
-                ${badgeText}
-              </span>
-              <h1 style="margin: 0; font-size: 22px; font-weight: 800; color: #ffffff; letter-spacing: -0.5px;">
-                ${headingText}
-              </h1>
+            <td bgcolor="${theme.background}" style="padding:0 2px 20px;background-color:${theme.background};">
+              <table role="presentation" cellpadding="0" cellspacing="0" border="0">
+                <tr>
+                  <td valign="middle" style="padding:0 12px 0 0;">
+                    <img src="${LOGO_URL}" width="40" height="40" alt="Atatürk Lisesi Çalıştayı logosu" style="display:block;width:40px;height:40px;border:0;outline:none;text-decoration:none;">
+                  </td>
+                  <td valign="middle">
+                    <div style="font-size:12.5px;font-weight:600;letter-spacing:0.18em;text-transform:uppercase;color:#e8ecf4;line-height:1.2;">ALÇAL'27</div>
+                    <div style="margin-top:4px;font-size:11px;color:${theme.muted};line-height:1.4;">Atatürk Lisesi Çalıştayı 2027</div>
+                  </td>
+                </tr>
+              </table>
             </td>
           </tr>
 
-          <!-- İçerik -->
+          <!-- Karar kartı -->
           <tr>
-            <td style="padding: 32px 32px 28px;">
-              ${bodyContent}
+            <td bgcolor="${theme.card}" style="background-color:${theme.card};border:1px solid ${theme.border};border-top:2px solid ${accent};border-radius:8px;">
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+                <tr>
+                  <td style="padding:28px 30px 0;">
+                    <div style="font-size:10.5px;font-weight:700;letter-spacing:0.24em;text-transform:uppercase;color:${accent};line-height:1.5;">${badgeText}</div>
+                  </td>
+                </tr>
+                <tr>
+                  <td style="padding:9px 30px 0;">
+                    <h1 style="margin:0;font-size:21px;line-height:1.4;font-weight:600;color:${theme.heading};letter-spacing:-0.01em;">${headingText}</h1>
+                  </td>
+                </tr>
+                <tr>
+                  <td style="padding:18px 30px 0;">
+                    <div style="height:1px;background-color:${theme.border};font-size:0;line-height:1px;">&nbsp;</div>
+                  </td>
+                </tr>
+                <tr>
+                  <td style="padding:20px 30px 30px;">${bodyContent}</td>
+                </tr>
+              </table>
             </td>
           </tr>
 
-          <!-- Alt Bilgi / Footer -->
+          <!-- Alt bilgi -->
           <tr>
-            <td style="padding: 24px 32px; background-color: #0b1120; border-top: 1px solid #1e293b; text-align: center;">
-              <p style="margin: 0 0 6px; font-size: 13px; font-weight: 600; color: #ffffff;">
-                ALÇAL'27 Organizasyon Ekibi
-              </p>
-              <p style="margin: 0 0 12px; font-size: 12px; color: #64748b;">
-                Sorularınız için: <a href="mailto:${CONTACT_EMAIL}" style="color: #f59e0b; text-decoration: none;">${CONTACT_EMAIL}</a>
-              </p>
-              <div style="font-size: 11px; color: #475569;">
-                Instagram: <a href="${event.contact.instagramUrl}" style="color: #94a3b8; text-decoration: underline;">@alcalistay</a>
+            <td style="padding:22px 4px 0;">
+              <div style="font-size:11.5px;line-height:1.85;color:${theme.faint};">
+                <strong style="display:block;font-size:12px;font-weight:600;color:#a9b4c6;margin-bottom:2px;">ALÇAL'27 Organizasyon Ekibi</strong>
+                Eskişehir Atatürk Lisesi &middot; ${escapeHtml(event.dateLabelLong)}<br>
+                <a href="mailto:${CONTACT_EMAIL}" style="color:${theme.gold};text-decoration:none;">${CONTACT_EMAIL}</a>
+                <span style="color:#3a4356;">&nbsp;&middot;&nbsp;</span>
+                <a href="${event.contact.instagramUrl}" style="color:${theme.gold};text-decoration:none;">@${event.contact.instagram}</a>
+                <span style="color:#3a4356;">&nbsp;&middot;&nbsp;</span>
+                <a href="${SITE_LINK}" style="color:${theme.gold};text-decoration:none;">alcalistay.com</a>
               </div>
             </td>
           </tr>
