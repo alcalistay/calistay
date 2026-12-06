@@ -10,7 +10,13 @@ import { cn } from "@/lib/utils";
 
 type ToggleKey = Extract<
   keyof SiteSettings,
-  "sponsorPageEnabled" | "applicationsOpen" | "sponsorFormOpen" | "isDatePreliminary"
+  | "sponsorPageEnabled"
+  | "applicationsOpen"
+  | "applicationsOpenDelege"
+  | "applicationsOpenChair"
+  | "applicationsOpenAdmin"
+  | "sponsorFormOpen"
+  | "isDatePreliminary"
 >;
 
 const toggles: { key: ToggleKey; title: string; detail: string }[] = [
@@ -22,8 +28,27 @@ const toggles: { key: ToggleKey; title: string; detail: string }[] = [
   },
   {
     key: "applicationsOpen",
+    title: "Başvuru formu (ana anahtar)",
+    detail:
+      "Kapatıldığında, aşağıdaki tür anahtarları açık olsa bile başvuru formu yerine bilgilendirme çıkar.",
+  },
+  {
+    key: "applicationsOpenDelege",
     title: "Delege başvuruları",
-    detail: "Kapatıldığında ana sayfadaki başvuru formu yerine bilgilendirme çıkar.",
+    detail:
+      "Ana anahtar açıkken delege başvurularını açar. Kapalıyken formda delege seçeneği görünmez.",
+  },
+  {
+    key: "applicationsOpenChair",
+    title: "Chair başvuruları",
+    detail:
+      "Ana anahtar açıkken Chair (komite başkanı) başvurularını açar. Delege kapalıyken yalnızca bu açık kalabilir.",
+  },
+  {
+    key: "applicationsOpenAdmin",
+    title: "Admin başvuruları",
+    detail:
+      "Ana anahtar açıkken Admin (idari ekip) başvurularını açar. Kapalıyken formda admin seçeneği görünmez.",
   },
   {
     key: "sponsorFormOpen",

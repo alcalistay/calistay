@@ -7,8 +7,17 @@ import { event, stats } from "@/constants/event";
 export type SiteSettings = {
   /** /sponsor sayfası ve ona giden bağlantılar görünsün mü? */
   sponsorPageEnabled: boolean;
-  /** Delege başvuru formu açık mı? */
+  /**
+   * Başvuru formunun ana anahtarı. Kapalıysa tür anahtarlarına bakılmaz,
+   * form yerine bilgilendirme gösterilir.
+   */
   applicationsOpen: boolean;
+  /** Delege başvuruları açık mı? (ana anahtar açıkken geçerli) */
+  applicationsOpenDelege: boolean;
+  /** Chair (komite başkanı) başvuruları açık mı? */
+  applicationsOpenChair: boolean;
+  /** Admin (idari ekip) başvuruları açık mı? */
+  applicationsOpenAdmin: boolean;
   /** Sponsorluk başvuru formu açık mı? */
   sponsorFormOpen: boolean;
   /** Geri sayım hedefi (ISO 8601). */
@@ -31,6 +40,9 @@ const statValue = (label: string, fallback: number) =>
 export const defaultSettings: SiteSettings = {
   sponsorPageEnabled: true,
   applicationsOpen: true,
+  applicationsOpenDelege: true,
+  applicationsOpenChair: true,
+  applicationsOpenAdmin: true,
   sponsorFormOpen: true,
   startsAt: event.startsAt,
   dateLabel: event.dateLabel,
@@ -40,6 +52,23 @@ export const defaultSettings: SiteSettings = {
   applicationsClosedNote:
     "Delege başvuruları şu anda kapalıdır. Açılış tarihi sosyal medya hesaplarımızdan duyurulacaktır.",
 };
+
+export const APPLICANT_KINDS = ["delege", "chair", "admin"] as const;
+export type ApplicantKind = (typeof APPLICANT_KINDS)[number];
+
+/**
+ * Belirli bir başvuru türünün açık olup olmadığını söyler.
+ * Ana anahtar kapalıysa tüm türler kapalı sayılır.
+ */
+export function isApplicationOpen(
+  settings: SiteSettings,
+  kind: ApplicantKind,
+): boolean {
+  if (!settings.applicationsOpen) return false;
+  if (kind === "delege") return settings.applicationsOpenDelege;
+  if (kind === "chair") return settings.applicationsOpenChair;
+  return settings.applicationsOpenAdmin;
+}
 
 /** Firestore'dan gelen ham veriyi eksik alanlara karşı güvenli hâle getirir. */
 export function normalizeSettings(raw: unknown): SiteSettings {
@@ -61,6 +90,18 @@ export function normalizeSettings(raw: unknown): SiteSettings {
     applicationsOpen: bool(
       data.applicationsOpen,
       defaultSettings.applicationsOpen,
+    ),
+    applicationsOpenDelege: bool(
+      data.applicationsOpenDelege,
+      defaultSettings.applicationsOpenDelege,
+    ),
+    applicationsOpenChair: bool(
+      data.applicationsOpenChair,
+      defaultSettings.applicationsOpenChair,
+    ),
+    applicationsOpenAdmin: bool(
+      data.applicationsOpenAdmin,
+      defaultSettings.applicationsOpenAdmin,
     ),
     sponsorFormOpen: bool(data.sponsorFormOpen, defaultSettings.sponsorFormOpen),
     startsAt: str(data.startsAt, defaultSettings.startsAt),

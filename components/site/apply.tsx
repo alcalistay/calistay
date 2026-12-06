@@ -13,6 +13,7 @@ import { Reveal } from "@/components/fx/reveal";
 import { SectionHeading } from "./section-heading";
 import { ClosedNotice } from "./closed-notice";
 import { useSettings } from "@/components/providers/settings-provider";
+import { isApplicationOpen } from "@/lib/settings";
 import {
   submitApplication,
   type ApplicantType,
@@ -91,6 +92,12 @@ const APPLICANT_TYPES: {
 
 const MIN_MOTIVATION = 80;
 
+/** ["Delege", "Chair", "Admin"] → "Delege, Chair ve Admin" */
+function joinWithVe(labels: string[]): string {
+  if (labels.length <= 1) return labels[0] ?? "";
+  return `${labels.slice(0, -1).join(", ")} ve ${labels[labels.length - 1]}`;
+}
+
 /** Telefon formatlama: (5XX) XXX XX XX */
 function formatPhoneNumber(val: string): string {
   let digits = val.replace(/\D/g, "");
@@ -110,7 +117,7 @@ export function Apply() {
   const { settings, loading } = useSettings();
 
   // Form State
-  const [applicantType, setApplicantType] = useState<ApplicantType>("delege");
+  const [selectedType, setSelectedType] = useState<ApplicantType>("delege");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
@@ -133,6 +140,20 @@ export function Apply() {
     date: string;
     role?: string;
   } | null>(null);
+
+  /**
+   * Panelden kapatılan türler formda hiç görünmez. Kapalı bir tür seçili
+   * kalmışsa (ayar değiştiğinde) ilk açık türe düşülür; state'i effect ile
+   * değiştirmek yerine türetildiği için fazladan render turu olmaz.
+   */
+  const openTypes = APPLICANT_TYPES.filter((t) =>
+    isApplicationOpen(settings, t.id),
+  );
+  const applicantType: ApplicantType = openTypes.some(
+    (t) => t.id === selectedType,
+  )
+    ? selectedType
+    : (openTypes[0]?.id ?? "delege");
 
   // Tarayıcı yerel hafızasından önceki başvuruyu kontrol et (localStorage)
   useEffect(() => {
@@ -335,19 +356,26 @@ export function Apply() {
         ? "Admin Başvurusu"
         : "Delege Başvurusu";
 
+  const applicationLead =
+    openTypes.length === APPLICANT_TYPES.length
+      ? "Çalıştayımıza katılmak için formu eksiksiz doldurun. Delege, Chair ve Admin başvuruları organizasyon komitemiz tarafından titizlikle değerlendirilip sonuçlar e-posta ile iletilecektir."
+      : `Çalıştayımıza katılmak için formu eksiksiz doldurun. Şu anda yalnızca ${joinWithVe(
+          openTypes.map((t) => t.label),
+        )} başvuruları açık; sonuçlar e-posta ile iletilecektir.`;
+
   return (
     <section id="basvuru" className="scroll-mt-20 px-5 py-20 sm:py-24 lg:px-8">
       <div className="mx-auto w-full max-w-3xl">
         <SectionHeading
           eyebrow="Başvuru"
           title={roleTitle}
-          lead="Çalıştayımıza katılmak için formu eksiksiz doldurun. Delege, Chair ve Admin başvuruları organizasyon komitemiz tarafından titizlikle değerlendirilip sonuçlar e-posta ile iletilecektir."
+          lead={applicationLead}
         />
 
         <Reveal className="mt-10" amount={0.01}>
           {loading ? (
             <div className="h-64 animate-pulse rounded-lg border border-border bg-card" />
-          ) : !settings.applicationsOpen ? (
+          ) : openTypes.length === 0 ? (
             <ClosedNotice
               title="Başvurular şu anda kapalı"
               note={settings.applicationsClosedNote}
@@ -418,7 +446,7 @@ export function Apply() {
                 </p>
 
                 <div className="mt-4 grid gap-3 sm:grid-cols-3">
-                  {APPLICANT_TYPES.map((t) => {
+                  {openTypes.map((t) => {
                     const isSelected = applicantType === t.id;
                     const Icon = t.icon;
                     return (
@@ -426,7 +454,7 @@ export function Apply() {
                         key={t.id}
                         type="button"
                         onClick={() => {
-                          setApplicantType(t.id);
+                          setSelectedType(t.id);
                           setErrors({});
                         }}
                         className={cn(
