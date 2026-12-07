@@ -171,7 +171,7 @@ export default function AdminPage() {
     <div className="min-h-screen bg-background">
       {/* ÜST BAR */}
       <header className="sticky top-0 z-40 border-b border-border/80 bg-background/95 backdrop-blur-md">
-        <div className="mx-auto flex h-16 w-full max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
+        <div className="mx-auto flex h-16 w-full max-w-[1840px] items-center justify-between px-4 sm:px-6 lg:px-8">
           <div className="flex items-center gap-3">
             <Wordmark size={26} showText={false} />
             <div className="flex items-center gap-2">
@@ -215,7 +215,7 @@ export default function AdminPage() {
       </header>
 
       {/* ANA İÇERİK */}
-      <main className="mx-auto w-full max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
+      <main className="mx-auto w-full max-w-[1840px] px-4 py-6 sm:px-6 lg:px-8">
         {/* SEKMELER */}
         <nav className="mb-6 flex flex-wrap gap-2 border-b border-border/60 pb-3">
           {TABS.map((item) => {

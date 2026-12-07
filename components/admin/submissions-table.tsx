@@ -201,19 +201,19 @@ const matchesCommitteeAndPref = (
   return choices[idx] === committeeFilter;
 };
 
-// Web Tablosu İçin Genişletilmiş Varsayılan Sütun Aralıkları
+// Web Tablosu İçin Geniş Ekranda Kaydırmasız Varsayılan Sütun Aralıkları
 const DEFAULT_WIDTHS: Record<string, number> = {
-  index: 56,
-  name: 210,
-  school: 250,
-  experience: 240,
-  committee: 230,
-  phone: 155,
-  status: 210,
-  actions: 125,
+  index: 44,
+  name: 175,
+  school: 205,
+  experience: 245,
+  committee: 210,
+  phone: 135,
+  status: 175,
+  actions: 105,
 };
 
-const WIDTHS_STORAGE_KEY = "alcal27_admin_col_widths_v3";
+const WIDTHS_STORAGE_KEY = "alcal27_admin_col_widths_v4";
 
 export function SubmissionsTable<T extends Row>({
   path,
@@ -2057,10 +2057,7 @@ export function SubmissionsTable<T extends Row>({
                           {exp === "0" ? "İlk Deneyim (0)" : `${exp} Konferans`}
                         </span>
                       </div>
-                      <p
-                        className="mt-1.5 line-clamp-3 whitespace-pre-wrap text-[12px] leading-relaxed text-foreground/90"
-                        title={pastExp || "Deneyim detayı girilmemiş"}
-                      >
+                      <p className="mt-1.5 whitespace-pre-wrap break-words text-[12px] leading-relaxed text-foreground/90">
                         {pastExp || "Deneyim detayı belirtilmemiş."}
                       </p>
                     </div>
@@ -2163,15 +2160,12 @@ export function SubmissionsTable<T extends Row>({
         /* TABLO GÖRÜNÜMÜ */
         <div className="overflow-hidden rounded-xl border border-border bg-card shadow-sm">
           <div className="overflow-x-auto">
-            <table
-              className="w-full border-collapse text-left"
-              style={{ minWidth: isDelegate ? "1420px" : "980px" }}
-            >
+            <table className="w-full border-collapse text-left">
               <thead>
                 <tr className="border-b border-border bg-white/[0.02]">
                   <th
                     style={{ width: colWidths.index }}
-                    className="relative select-none px-3 py-3.5 text-center text-[11px] font-semibold uppercase tracking-wider text-muted-foreground"
+                    className="relative select-none px-2.5 py-3.5 text-center text-[11px] font-semibold uppercase tracking-wider text-muted-foreground"
                   >
                     #
                     <div
@@ -2183,7 +2177,7 @@ export function SubmissionsTable<T extends Row>({
 
                   <th
                     style={{ width: colWidths.name }}
-                    className="relative select-none px-4 py-3.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground"
+                    className="relative select-none px-3 py-3.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground"
                   >
                     Ad Soyad
                     <div
@@ -2195,7 +2189,7 @@ export function SubmissionsTable<T extends Row>({
 
                   <th
                     style={{ width: colWidths.school }}
-                    className="relative select-none px-4 py-3.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground"
+                    className="relative select-none px-3 py-3.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground"
                   >
                     Okul / Şehir
                     <div
@@ -2208,7 +2202,7 @@ export function SubmissionsTable<T extends Row>({
                   {isDelegate && (
                     <th
                       style={{ width: colWidths.experience }}
-                      className="relative select-none px-4 py-3.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground"
+                      className="relative select-none px-3 py-3.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground"
                     >
                       <button
                         type="button"
@@ -2248,7 +2242,7 @@ export function SubmissionsTable<T extends Row>({
                   {isDelegate && (
                     <th
                       style={{ width: colWidths.committee }}
-                      className="relative select-none px-4 py-3.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground"
+                      className="relative select-none px-3 py-3.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground"
                     >
                       Komite Tercihleri
                       <div
@@ -2261,7 +2255,7 @@ export function SubmissionsTable<T extends Row>({
 
                   <th
                     style={{ width: colWidths.phone }}
-                    className="relative select-none px-4 py-3.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground"
+                    className="relative select-none px-3 py-3.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground"
                   >
                     Telefon
                     <div
@@ -2273,7 +2267,7 @@ export function SubmissionsTable<T extends Row>({
 
                   <th
                     style={{ width: colWidths.status }}
-                    className="relative select-none px-4 py-3.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground"
+                    className="relative select-none px-3 py-3.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground"
                   >
                     {isDelegate ? "Durum & Komite" : "Durum"}
                     <div
@@ -2285,7 +2279,7 @@ export function SubmissionsTable<T extends Row>({
 
                   <th
                     style={{ width: colWidths.actions }}
-                    className="select-none px-4 py-3.5 text-right text-[11px] font-semibold uppercase tracking-wider text-muted-foreground"
+                    className="select-none px-3 py-3.5 text-right text-[11px] font-semibold uppercase tracking-wider text-muted-foreground"
                   >
                     İşlem
                   </th>
@@ -2320,14 +2314,17 @@ export function SubmissionsTable<T extends Row>({
                       {/* Sıra No */}
                       <td
                         style={{ width: colWidths.index }}
-                        className="tnum px-3 py-3.5 text-center text-[12px] text-muted-foreground"
+                        className="tnum px-2.5 py-4 align-top text-center text-[12px] text-muted-foreground"
                       >
                         {index + 1}
                       </td>
 
                       {/* Ad Soyad */}
-                      <td style={{ width: colWidths.name }} className="px-4 py-3.5">
-                        <div className="flex items-center gap-1.5">
+                      <td
+                        style={{ width: colWidths.name }}
+                        className="px-3 py-4 align-top"
+                      >
+                        <div className="flex flex-wrap items-center gap-1.5">
                           {isDelegate && (
                             <span
                               className={cn(
@@ -2342,11 +2339,11 @@ export function SubmissionsTable<T extends Row>({
                               {rawType.toUpperCase()}
                             </span>
                           )}
-                          <span className="truncate text-[13.5px] font-semibold text-foreground">
+                          <span className="break-words text-[13.5px] font-semibold text-foreground">
                             {String(row.name ?? row.person ?? "—")}
                           </span>
                         </div>
-                        <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11.5px] text-muted-foreground">
+                        <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11.5px] text-muted-foreground">
                           <span>
                             {row.createdAt
                               ? dateOnlyFormat.format(row.createdAt)
@@ -2376,26 +2373,26 @@ export function SubmissionsTable<T extends Row>({
                       </td>
 
                       {/* Okul / Şehir */}
-                      <td style={{ width: colWidths.school }} className="px-4 py-3.5">
-                        <div
-                          className="truncate text-[13px] font-medium text-foreground"
-                          title={schoolName}
-                        >
+                      <td
+                        style={{ width: colWidths.school }}
+                        className="px-3 py-4 align-top"
+                      >
+                        <div className="whitespace-normal break-words text-[13px] font-medium leading-snug text-foreground">
                           {schoolName}
                         </div>
-                        <div className="text-[11.5px] text-muted-foreground">
+                        <div className="mt-1 text-[11.5px] text-muted-foreground">
                           {String(row.city ?? row.org ?? "")}
                           {row.grade ? ` • ${row.grade}` : ""}
                         </div>
                       </td>
 
-                      {/* Deneyim & Ödüller (Doğrudan görünür) */}
+                      {/* Deneyim & Ödüller (Doğrudan görünür, kesilmeden) */}
                       {isDelegate && (
                         <td
                           style={{ width: colWidths.experience }}
-                          className="px-4 py-3.5 align-top"
+                          className="px-3 py-4 align-top"
                         >
-                          <div className="rounded-lg border border-border/60 bg-white/[0.02] px-2.5 py-1.5">
+                          <div className="rounded-lg border border-border/60 bg-white/[0.02] px-2.5 py-2">
                             <span
                               className={cn(
                                 "inline-flex items-center gap-1 rounded border px-1.5 py-0.2 text-[10.5px] font-semibold",
@@ -2406,14 +2403,11 @@ export function SubmissionsTable<T extends Row>({
                               {exp === "0" ? "İlk Deneyim (0)" : `${exp} Konferans`}
                             </span>
                             {pastExp && pastExp !== "Yok (İlk deneyimim)" ? (
-                              <p
-                                className="mt-1 line-clamp-2 text-[11.5px] leading-snug text-muted-foreground"
-                                title={pastExp}
-                              >
+                              <p className="mt-1.5 whitespace-pre-wrap break-words text-[11.5px] leading-relaxed text-foreground/85">
                                 {pastExp}
                               </p>
                             ) : (
-                              <p className="mt-1 text-[11px] text-muted-foreground/60">
+                              <p className="mt-1.5 text-[11px] text-muted-foreground/60">
                                 {pastExp || "Deneyim kaydı yok"}
                               </p>
                             )}
@@ -2423,7 +2417,10 @@ export function SubmissionsTable<T extends Row>({
 
                       {/* Komite Tercihleri */}
                       {isDelegate && (
-                        <td style={{ width: colWidths.committee }} className="px-4 py-3.5">
+                        <td
+                          style={{ width: colWidths.committee }}
+                          className="px-3 py-4 align-top"
+                        >
                           {isRowAdmin ? (
                             <span className="text-[12px] text-muted-foreground/70">
                               Admin (İdari Ekip)
@@ -2433,26 +2430,21 @@ export function SubmissionsTable<T extends Row>({
                               —
                             </span>
                           ) : (
-                            <div className="space-y-1">
+                            <div className="space-y-1.5">
                               {primaryChoice && (
-                                <span className="inline-flex max-w-full items-center gap-1 truncate rounded-md border border-accent/25 bg-accent/10 px-2 py-0.5 text-[11.5px] font-medium text-accent">
+                                <span className="inline-flex items-center gap-1 rounded-md border border-accent/25 bg-accent/10 px-2 py-0.5 text-[11.5px] font-medium text-accent">
                                   <span className="opacity-75">
                                     {primaryChoiceIdx + 1}.
                                   </span>
-                                  <span className="truncate">
-                                    {committeeName(primaryChoice)}
-                                  </span>
+                                  <span>{committeeName(primaryChoice)}</span>
                                 </span>
                               )}
-                              <div
-                                className="truncate text-[11px] text-muted-foreground"
-                                title={choices
-                                  .map((c, idx) => `${idx + 1}. ${committeeName(c)}`)
-                                  .join(" · ")}
-                              >
-                                {choices
-                                  .map((c, idx) => `${idx + 1}. ${committeeName(c)}`)
-                                  .join(" · ")}
+                              <div className="flex flex-col gap-0.5 text-[11px] leading-snug text-muted-foreground">
+                                {choices.map((c, idx) => (
+                                  <span key={`${row.id}-ch-${idx}`}>
+                                    {idx + 1}. {committeeName(c)}
+                                  </span>
+                                ))}
                               </div>
                             </div>
                           )}
@@ -2462,13 +2454,16 @@ export function SubmissionsTable<T extends Row>({
                       {/* Telefon */}
                       <td
                         style={{ width: colWidths.phone }}
-                        className="tnum whitespace-nowrap px-4 py-3.5 text-[12.5px] text-muted-foreground"
+                        className="tnum whitespace-nowrap px-3 py-4 align-top text-[12.5px] text-muted-foreground"
                       >
                         {String(row.phone ?? "—")}
                       </td>
 
                       {/* Durum Değiştirici + Atanan Komite */}
-                      <td style={{ width: colWidths.status }} className="px-4 py-3.5">
+                      <td
+                        style={{ width: colWidths.status }}
+                        className="px-3 py-4 align-top"
+                      >
                         <div
                           className="space-y-1.5"
                           onClick={(e) => e.stopPropagation()}
@@ -2503,12 +2498,10 @@ export function SubmissionsTable<T extends Row>({
                                   type="button"
                                   onClick={() => openAcceptModal(row)}
                                   title="Kabul edilen komiteyi değiştirmek için tıklayın"
-                                  className="inline-flex max-w-full items-center gap-1 truncate rounded border border-emerald-500/35 bg-emerald-500/15 px-2 py-0.5 text-[10.5px] font-semibold text-emerald-300 transition-colors hover:bg-emerald-500/25"
+                                  className="inline-flex items-center gap-1 rounded border border-emerald-500/35 bg-emerald-500/15 px-2 py-0.5 text-left text-[10.5px] font-semibold text-emerald-300 transition-colors hover:bg-emerald-500/25"
                                 >
                                   <Check className="size-2.5 shrink-0" />
-                                  <span className="truncate">
-                                    {committeeName(assignedCom)}
-                                  </span>
+                                  <span>{committeeName(assignedCom)}</span>
                                 </button>
                               ) : (
                                 <button
@@ -2527,7 +2520,7 @@ export function SubmissionsTable<T extends Row>({
                       {/* İşlem Butonları */}
                       <td
                         style={{ width: colWidths.actions }}
-                        className="px-4 py-3.5 text-right"
+                        className="px-3 py-4 align-top text-right"
                       >
                         <div className="flex items-center justify-end gap-1.5">
                           <button
