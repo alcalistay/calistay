@@ -34,6 +34,10 @@ export type DelegateApplication = {
   choices: string[];
   motivation: string;
   status: ApplicationStatus;
+  assignedCommittee?: string;
+  decisionEmailSent?: boolean;
+  decisionEmailType?: "kabul" | "red";
+  decisionEmailSentAt?: string;
   createdAt: Date | null;
 };
 

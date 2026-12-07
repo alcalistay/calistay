@@ -1,34 +1,41 @@
 "use client";
 
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   collection,
   deleteDoc,
+  deleteField,
   doc,
   onSnapshot,
-  orderBy,
-  query,
   updateDoc,
 } from "firebase/firestore";
 import {
-  Download,
-  Search,
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
+  Award,
+  Check,
   CheckCircle2,
-  XCircle,
+  ChevronDown,
+  ChevronRight,
   Clock,
-  Users,
+  Download,
+  ExternalLink,
+  FileSpreadsheet,
   Filter,
-  Phone,
+  GraduationCap,
+  LayoutGrid,
+  List,
   Mail,
   MessageSquare,
-  X,
-  ChevronRight,
-  ChevronDown,
-  FileSpreadsheet,
+  Phone,
   RotateCcw,
-  Trash2,
-  ExternalLink,
+  Search,
   Send,
+  Trash2,
+  Users,
+  X,
+  XCircle,
 } from "lucide-react";
 import { toast } from "sonner";
 import * as XLSX from "xlsx";
@@ -50,6 +57,9 @@ type Row = {
   status: ApplicationStatus;
   createdAt: Date | null;
 } & Record<string, unknown>;
+
+type PreferenceFilter = "hepsi" | "1" | "2" | "3" | "kabul";
+type SortMode = "date-desc" | "date-asc" | "exp-desc" | "exp-asc";
 
 const STATUS_LABELS: Record<ApplicationStatus, string> = {
   yeni: "Yeni / Beklemede",
@@ -86,11 +96,11 @@ const committeeName = (id: string) => {
   if (found) return found.name;
   const legacyMap: Record<string, string> = {
     "avrupa-birligi-konseyi": "Avrupa Birliği Konseyi",
-    "unhcr": "UNHCR",
-    "interpol": "Interpol",
+    unhcr: "UNHCR",
+    interpol: "Interpol",
     "dunya-ticaret-orgutu": "Dünya Ticaret Örgütü",
     "turkiye-buyuk-millet-meclisi": "TBMM",
-    "nato": "NATO",
+    nato: "NATO",
   };
   if (legacyMap[id]) return legacyMap[id];
   return id
@@ -99,20 +109,115 @@ const committeeName = (id: string) => {
     .join(" ");
 };
 
+const getApplicantType = (row: Row): "delege" | "chair" | "admin" => {
+  const raw = String(row.applicantType ?? "delege").toLowerCase();
+  if (raw === "chair") return "chair";
+  if (raw === "admin") return "admin";
+  return "delege";
+};
+
+const getRowChoices = (row: Row): string[] =>
+  Array.isArray(row.choices)
+    ? (row.choices as string[]).filter((c) => Boolean(c) && c !== "Admin")
+    : [];
+
+const getRowSchool = (row: Row): string => {
+  const s = String(row.school ?? "").trim();
+  const other = String(row.schoolOther ?? "").trim();
+  if (s === "Diğer" && other) return `${other} (Diğer)`;
+  return s || other || "—";
+};
+
+const getRowSchoolKey = (row: Row): string =>
+  getRowSchool(row).toLocaleLowerCase("tr");
+
+const getRowPastExperience = (row: Row): string =>
+  String(row.pastConferencesAndAwards || row.awards || "").trim();
+
+const getAcceptedCommitteeLabel = (row: Row): string => {
+  if (row.status !== "kabul") return "—";
+  if (getApplicantType(row) === "admin") return "Admin (İdari Ekip)";
+  const assigned = String(row.assignedCommittee ?? "").trim();
+  if (assigned && assigned !== "Admin") return committeeName(assigned);
+  return "Komite Seçilmemiş";
+};
+
+const getExperienceBadgeStyle = (exp: string): string => {
+  if (!exp || exp === "0") {
+    return "border-border bg-white/5 text-muted-foreground";
+  }
+  if (exp === "1-3") {
+    return "border-sky-500/30 bg-sky-500/10 text-sky-400";
+  }
+  if (exp === "3-5") {
+    return "border-indigo-500/30 bg-indigo-500/10 text-indigo-300";
+  }
+  return "border-amber-500/30 bg-amber-500/15 text-amber-300";
+};
+
+const getExperienceRank = (row: Row): number => {
+  const raw = String(row.experience ?? "").trim();
+  if (!raw || raw === "0") return 0;
+  if (raw === "1-3") return 2;
+  if (raw === "3-5") return 4;
+  if (raw === "5+") return 6;
+  if (raw === "10+") return 11;
+  const rangeMatch = raw.match(/^(\d+)\s*-\s*(\d+)/);
+  if (rangeMatch) {
+    return (Number(rangeMatch[1]) + Number(rangeMatch[2])) / 2;
+  }
+  const plusMatch = raw.match(/^(\d+)\s*\+/);
+  if (plusMatch) {
+    return Number(plusMatch[1]) + 1;
+  }
+  const num = Number(raw);
+  return Number.isFinite(num) ? num : 0;
+};
+
+const matchesCommitteeAndPref = (
+  row: Row,
+  committeeFilter: string,
+  preferenceFilter: PreferenceFilter,
+): boolean => {
+  const isAdmin = getApplicantType(row) === "admin";
+  const choices = getRowChoices(row);
+
+  if (preferenceFilter === "kabul") {
+    if (row.status !== "kabul") return false;
+    if (committeeFilter === "hepsi") return true;
+    return !isAdmin && String(row.assignedCommittee ?? "") === committeeFilter;
+  }
+
+  if (committeeFilter === "hepsi") {
+    if (preferenceFilter === "hepsi") return true;
+    if (isAdmin) return false;
+    const idx = Number(preferenceFilter) - 1;
+    return Boolean(choices[idx]);
+  }
+
+  if (isAdmin) return false;
+  if (preferenceFilter === "hepsi") return choices.includes(committeeFilter);
+  const idx = Number(preferenceFilter) - 1;
+  return choices[idx] === committeeFilter;
+};
+
 // Web Tablosu İçin Genişletilmiş Varsayılan Sütun Aralıkları
 const DEFAULT_WIDTHS: Record<string, number> = {
-  index: 60,
-  name: 220,
-  school: 320,     // Okul isimleri uzun olduğu için ferah tutuldu
-  committee: 200,  // 1. Tercih komite
-  phone: 170,
-  status: 190,
-  actions: 130,
+  index: 56,
+  name: 210,
+  school: 250,
+  experience: 240,
+  committee: 230,
+  phone: 155,
+  status: 210,
+  actions: 125,
 };
+
+const WIDTHS_STORAGE_KEY = "alcal27_admin_col_widths_v3";
 
 export function SubmissionsTable<T extends Row>({
   path,
-  columns,
+  columns: _columns,
   searchKeys,
   emptyLabel,
   csvName,
@@ -125,13 +230,24 @@ export function SubmissionsTable<T extends Row>({
   csvName: string;
   isDelegate?: boolean;
 }) {
+  void _columns;
+
   const [rows, setRows] = useState<T[]>([]);
   const [loading, setLoading] = useState(firebaseEnabled);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<ApplicationStatus | "hepsi">("hepsi");
   const [committeeFilter, setCommitteeFilter] = useState<string>("hepsi");
+  const [preferenceFilter, setPreferenceFilter] = useState<PreferenceFilter>("hepsi");
+  const [schoolFilter, setSchoolFilter] = useState<string>("hepsi");
   const [roleFilter, setRoleFilter] = useState<"hepsi" | "delege" | "chair" | "admin">("hepsi");
+  const [sortBy, setSortBy] = useState<SortMode>("date-desc");
+  const [viewMode, setViewMode] = useState<"tablo" | "kart">("tablo");
   const [selectedRow, setSelectedRow] = useState<T | null>(null);
+  const [decisionCommittee, setDecisionCommittee] = useState<string>("");
+
+  // Tablo veya karttan doğrudan "Kabul" butonuna basıldığında komite seçme penceresi
+  const [acceptModalRow, setAcceptModalRow] = useState<T | null>(null);
+  const [acceptModalCommittee, setAcceptModalCommittee] = useState<string>("");
 
   // E-posta Gönderme Modalı State'leri
   const [emailModalOpen, setEmailModalOpen] = useState(false);
@@ -141,8 +257,6 @@ export function SubmissionsTable<T extends Row>({
   const [emailSending, setEmailSending] = useState(false);
 
   // Toplu Karar E-postası: kabul ve red ayrı düğmelerden, ayrı ayrı başlatılır.
-  // null = modal kapalı. Değer yalnızca hangi düğmeye basıldıysa onu taşır ve
-  // modal içinde değiştirilemez.
   const [bulkDecision, setBulkDecision] = useState<"kabul" | "red" | null>(null);
   const [bulkNote, setBulkNote] = useState("");
   const [bulkRunning, setBulkRunning] = useState(false);
@@ -156,6 +270,28 @@ export function SubmissionsTable<T extends Row>({
   const bulkCancelRef = useRef(false);
   const bulkOpen = bulkDecision !== null;
 
+  function openDetailModal(row: T) {
+    setSelectedRow(row);
+    const assigned =
+      row.assignedCommittee && row.assignedCommittee !== "Admin"
+        ? String(row.assignedCommittee)
+        : "";
+    setDecisionCommittee(row.status === "kabul" ? assigned : "");
+  }
+
+  function openAcceptModal(row: T) {
+    if (!isDelegate || getApplicantType(row) === "admin") {
+      void setStatus(row.id, "kabul", row);
+      return;
+    }
+    const assigned =
+      row.assignedCommittee && row.assignedCommittee !== "Admin"
+        ? String(row.assignedCommittee)
+        : "";
+    setAcceptModalRow(row);
+    setAcceptModalCommittee(row.status === "kabul" ? assigned : "");
+  }
+
   function openBulkModal(decision: "kabul" | "red") {
     setBulkDecision(decision);
     setBulkNote("");
@@ -166,9 +302,9 @@ export function SubmissionsTable<T extends Row>({
   function openEmailModal(type: "kabul" | "red") {
     if (!selectedRow) return;
     setEmailDecisionType(type);
-    const choices = Array.isArray(selectedRow.choices) ? (selectedRow.choices as string[]) : [];
+    const choices = getRowChoices(selectedRow);
     setEmailAssignedCommittee(
-      String(selectedRow.assignedCommittee || choices[0] || "hukuk")
+      String(selectedRow.assignedCommittee || choices[0] || "hukuk"),
     );
     setEmailCustomNote("");
     setEmailModalOpen(true);
@@ -205,7 +341,6 @@ export function SubmissionsTable<T extends Row>({
         throw new Error(data.error || "E-posta gönderimi başarısız oldu.");
       }
 
-      // Firestore kaydını güncelle
       const db = getDb();
       if (db) {
         const updateData: Record<string, unknown> = {
@@ -216,23 +351,35 @@ export function SubmissionsTable<T extends Row>({
         };
         if (emailDecisionType === "kabul" && emailAssignedCommittee) {
           updateData.assignedCommittee = emailAssignedCommittee;
+        } else if (emailDecisionType === "red") {
+          updateData.assignedCommittee = deleteField();
         }
         await updateDoc(doc(db, path, selectedRow.id), updateData);
 
-        setSelectedRow((prev) =>
-          prev
-            ? ({
-                ...prev,
-                ...updateData,
-              } as T)
-            : null
-        );
+        setSelectedRow((prev) => {
+          if (!prev) return null;
+          const next = {
+            ...prev,
+            decisionEmailSent: true,
+            decisionEmailType: emailDecisionType,
+            decisionEmailSentAt: updateData.decisionEmailSentAt,
+            status: emailDecisionType,
+          } as T;
+          if (emailDecisionType === "kabul" && emailAssignedCommittee) {
+            (next as Record<string, unknown>).assignedCommittee = emailAssignedCommittee;
+            setDecisionCommittee(emailAssignedCommittee);
+          } else if (emailDecisionType === "red") {
+            delete (next as Record<string, unknown>).assignedCommittee;
+            setDecisionCommittee("");
+          }
+          return next;
+        });
       }
 
       toast.success(
         emailDecisionType === "kabul"
           ? `Kabul e-postası ${name} adlı adaya iletildi!`
-          : `Bilgilendirme e-postası ${name} adlı adaya iletildi!`
+          : `Bilgilendirme e-postası ${name} adlı adaya iletildi!`,
       );
       setEmailModalOpen(false);
     } catch (err: unknown) {
@@ -240,7 +387,7 @@ export function SubmissionsTable<T extends Row>({
       toast.error("E-posta gönderilemedi", {
         description:
           error.message ||
-          "Lütfen internet bağlantısını ve Gmail ayarlarını kontrol edin.",
+          "Lütfen internet bağlantısını ve e-posta ayarlarını kontrol edin.",
       });
     } finally {
       setEmailSending(false);
@@ -250,8 +397,6 @@ export function SubmissionsTable<T extends Row>({
   /**
    * Yalnızca durumu kabul (veya red) olarak işaretlenmiş adaylara karar
    * e-postasını sırayla gönderir. Hedef, ekrandaki filtreden bağımsızdır.
-   * Resend günlük kotası dolduğunda döngü kendiliğinden durur; gitmeyenler
-   * "gönderilmedi" olarak kalır ve 00:00 UTC (03:00 TSİ) sonrası tekrar denenebilir.
    */
   async function sendDecisionBatch() {
     const db = getDb();
@@ -274,9 +419,10 @@ export function SubmissionsTable<T extends Row>({
       const row = targets[i];
       const email = String(row.email || "");
       const name = String(row.name || row.person || "");
-      const choices = Array.isArray(row.choices) ? (row.choices as string[]) : [];
+      const choices = getRowChoices(row);
+      const isRowAdmin = getApplicantType(row) === "admin";
       const committee =
-        decision === "kabul"
+        decision === "kabul" && !isRowAdmin
           ? String(row.assignedCommittee || choices[0] || "")
           : undefined;
 
@@ -340,12 +486,12 @@ export function SubmissionsTable<T extends Row>({
         `${sent} mail gönderildi${failed ? `, ${failed} tanesi başarısız` : ""}.`,
         failed
           ? { description: "Başarısız olanlar gönderilmedi olarak işaretli kaldı." }
-          : undefined
+          : undefined,
       );
     }
   }
 
-  /** Gmail Web Taslağı Olarak Açma (Sıfır Hata / 2FA ve Şifre Gerektirmez) */
+  /** Gmail Web Taslağı Olarak Açma */
   function openInGmail() {
     if (!selectedRow) return;
     const email = String(selectedRow.email || "");
@@ -378,12 +524,11 @@ export function SubmissionsTable<T extends Row>({
       : `Sayın ${name},\n\nALÇAL'27 (Atatürk Lisesi Çalıştayı 2027) için göstermiş olduğunuz ilgi ve kıymetli başvurunuz için teşekkür ederiz.\n\nBu yılki kontenjanlarımızın ve komite kapasitelerimizin sınırlı olması sebebiyle, başvurunuzu bu dönem için ne yazık ki olumlu olarak sonuçlandıramadığımızı üzülerek bildirmek isteriz.\n${noteText}\nAkademik ve kişisel yolculuğunuzda başarılar diler, gelecekteki çalışmalarımızda sizi tekrar aramızda görmekten mutluluk duyarız.\n\nSaygılarımızla,\nALÇAL'27 Organizasyon Ekibi\nE-posta: alcalistay26@gmail.com\nInstagram: instagram.com/alcalistay`;
 
     const composeUrl = `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(
-      email
+      email,
     )}&su=${encodeURIComponent(subject)}&body=${encodeURIComponent(bodyText)}`;
 
     window.open(composeUrl, "_blank");
 
-    // Durumu Firestore'da işaretle
     const db = getDb();
     if (db) {
       const updateData: Record<string, unknown> = {
@@ -394,9 +539,28 @@ export function SubmissionsTable<T extends Row>({
       };
       if (emailDecisionType === "kabul" && emailAssignedCommittee) {
         updateData.assignedCommittee = emailAssignedCommittee;
+      } else if (emailDecisionType === "red") {
+        updateData.assignedCommittee = deleteField();
       }
       updateDoc(doc(db, path, selectedRow.id), updateData);
-      setSelectedRow((prev) => (prev ? ({ ...prev, ...updateData } as T) : null));
+      setSelectedRow((prev) => {
+        if (!prev) return null;
+        const next = {
+          ...prev,
+          decisionEmailSent: true,
+          decisionEmailType: emailDecisionType,
+          decisionEmailSentAt: updateData.decisionEmailSentAt,
+          status: emailDecisionType,
+        } as T;
+        if (emailDecisionType === "kabul" && emailAssignedCommittee) {
+          (next as Record<string, unknown>).assignedCommittee = emailAssignedCommittee;
+          setDecisionCommittee(emailAssignedCommittee);
+        } else if (emailDecisionType === "red") {
+          delete (next as Record<string, unknown>).assignedCommittee;
+          setDecisionCommittee("");
+        }
+        return next;
+      });
     }
 
     toast.success("Gmail yeni sekmede açıldı ve durum güncellendi!");
@@ -410,10 +574,9 @@ export function SubmissionsTable<T extends Row>({
   // Web Tablosu Sütun Genişlikleri (Sürüklenebilir)
   const [colWidths, setColWidths] = useState<Record<string, number>>(DEFAULT_WIDTHS);
 
-  // Tarayıcı hafızasından kayıtlı sütun genişliklerini getir
   useEffect(() => {
     try {
-      const saved = localStorage.getItem("alcal27_admin_col_widths_v2");
+      const saved = localStorage.getItem(WIDTHS_STORAGE_KEY);
       if (saved) {
         setColWidths({ ...DEFAULT_WIDTHS, ...JSON.parse(saved) });
       }
@@ -422,7 +585,6 @@ export function SubmissionsTable<T extends Row>({
     }
   }, []);
 
-  // Menü dışına tıklanınca kapat
   useEffect(() => {
     function handleClickOutside(e: MouseEvent) {
       if (exportMenuRef.current && !exportMenuRef.current.contains(e.target as Node)) {
@@ -433,7 +595,6 @@ export function SubmissionsTable<T extends Row>({
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
-  // Sütun genişliğini fareyle sürükleyerek genişletme
   function startResizing(colKey: string, e: React.MouseEvent) {
     e.preventDefault();
     e.stopPropagation();
@@ -443,11 +604,11 @@ export function SubmissionsTable<T extends Row>({
 
     function onMouseMove(moveEvent: MouseEvent) {
       const delta = moveEvent.clientX - startX;
-      const newWidth = Math.max(60, initialWidth + delta);
+      const newWidth = Math.max(56, initialWidth + delta);
       setColWidths((prev) => {
         const updated = { ...prev, [colKey]: newWidth };
         try {
-          localStorage.setItem("alcal27_admin_col_widths_v2", JSON.stringify(updated));
+          localStorage.setItem(WIDTHS_STORAGE_KEY, JSON.stringify(updated));
         } catch {
           // ignore
         }
@@ -467,8 +628,10 @@ export function SubmissionsTable<T extends Row>({
   function resetWidths() {
     setColWidths(DEFAULT_WIDTHS);
     try {
-      localStorage.removeItem("alcal27_admin_col_widths_v2");
-    } catch {}
+      localStorage.removeItem(WIDTHS_STORAGE_KEY);
+    } catch {
+      // ignore
+    }
     toast.info("Sütun genişlikleri ferah varsayılanlara sıfırlandı.");
   }
 
@@ -477,8 +640,6 @@ export function SubmissionsTable<T extends Row>({
     const db = getDb();
     if (!db) return;
 
-    // Index eksikliği veya createdAt alanı bulunmayan kayıtların görünmemesini önlemek için
-    // koleksiyonu doğrudan dinleyip sıralamayı istemci tarafında güvenle yapıyoruz.
     return onSnapshot(
       collection(db, path),
       (snapshot) => {
@@ -492,7 +653,6 @@ export function SubmissionsTable<T extends Row>({
           } as unknown as T;
         });
 
-        // Yeniden eskiye sırala
         loaded.sort((a: unknown, b: unknown) => {
           const timeA = (a as { createdAt?: Date | null }).createdAt
             ? new Date((a as { createdAt: Date }).createdAt).getTime()
@@ -508,27 +668,74 @@ export function SubmissionsTable<T extends Row>({
       },
       (error) => {
         console.error("Firestore error:", error);
-        toast.error("Başvuru listesi yüklenemedi: " + (error.message || "Erişim izni hatası"));
+        toast.error(
+          "Başvuru listesi yüklenemedi: " + (error.message || "Erişim izni hatası"),
+        );
         setLoading(false);
       },
     );
   }, [path]);
 
-  // Filtrelenmiş liste
+  // Okul seçenekleri (dinamik, alfabetik)
+  const schoolOptions = useMemo(() => {
+    if (!isDelegate) return [];
+    const map = new Map<string, { key: string; label: string; count: number }>();
+    for (const row of rows) {
+      const label = getRowSchool(row);
+      const key = getRowSchoolKey(row);
+      if (!key || key === "—") continue;
+      const existing = map.get(key);
+      if (existing) {
+        existing.count += 1;
+      } else {
+        map.set(key, { key, label, count: 1 });
+      }
+    }
+    return Array.from(map.values()).sort((a, b) =>
+      a.label.localeCompare(b.label, "tr"),
+    );
+  }, [rows, isDelegate]);
+
+  // Komitelere göre kabul sayıları
+  const committeeAcceptedCounts = useMemo(() => {
+    const countsById: Record<string, number> = {};
+    for (const c of committees) countsById[c.id] = 0;
+    let adminAccepted = 0;
+    let unassignedAccepted = 0;
+
+    for (const row of rows) {
+      if (row.status !== "kabul") continue;
+      if (getApplicantType(row) === "admin") {
+        adminAccepted += 1;
+        continue;
+      }
+      const assigned = String(row.assignedCommittee ?? "").trim();
+      if (assigned && assigned !== "Admin") {
+        countsById[assigned] = (countsById[assigned] ?? 0) + 1;
+      } else {
+        unassignedAccepted += 1;
+      }
+    }
+    return { countsById, adminAccepted, unassignedAccepted };
+  }, [rows]);
+
+  // Filtrelenmiş ve sıralanmış liste
   const filtered = useMemo(() => {
     const term = search.trim().toLocaleLowerCase("tr");
 
-    return rows.filter((row) => {
+    const list = rows.filter((row) => {
       if (statusFilter !== "hepsi" && row.status !== statusFilter) return false;
 
       if (isDelegate && roleFilter !== "hepsi") {
-        const rType = String(row.applicantType ?? "delege").toLowerCase();
-        if (rType !== roleFilter) return false;
+        if (getApplicantType(row) !== roleFilter) return false;
       }
 
-      if (isDelegate && committeeFilter !== "hepsi") {
-        const choices = Array.isArray(row.choices) ? (row.choices as string[]) : [];
-        if (!choices.includes(committeeFilter)) return false;
+      if (isDelegate && schoolFilter !== "hepsi") {
+        if (getRowSchoolKey(row) !== schoolFilter) return false;
+      }
+
+      if (isDelegate && !matchesCommitteeAndPref(row, committeeFilter, preferenceFilter)) {
+        return false;
       }
 
       if (!term) return true;
@@ -538,7 +745,45 @@ export function SubmissionsTable<T extends Row>({
           .includes(term),
       );
     });
-  }, [rows, search, statusFilter, committeeFilter, roleFilter, searchKeys, isDelegate]);
+
+    const getTime = (r: Row) => (r.createdAt ? new Date(r.createdAt).getTime() : 0);
+
+    return [...list].sort((a, b) => {
+      if (isDelegate && (sortBy === "exp-desc" || sortBy === "exp-asc")) {
+        const diff = getExperienceRank(a) - getExperienceRank(b);
+        if (diff !== 0) {
+          return sortBy === "exp-desc" ? -diff : diff;
+        }
+        const aHasDetail = Boolean(
+          getRowPastExperience(a) && getRowPastExperience(a) !== "Yok (İlk deneyimim)",
+        );
+        const bHasDetail = Boolean(
+          getRowPastExperience(b) && getRowPastExperience(b) !== "Yok (İlk deneyimim)",
+        );
+        if (aHasDetail !== bHasDetail) {
+          return sortBy === "exp-desc"
+            ? Number(bHasDetail) - Number(aHasDetail)
+            : Number(aHasDetail) - Number(bHasDetail);
+        }
+        return getTime(b) - getTime(a);
+      }
+      if (sortBy === "date-asc") {
+        return getTime(a) - getTime(b);
+      }
+      return getTime(b) - getTime(a);
+    });
+  }, [
+    rows,
+    search,
+    statusFilter,
+    committeeFilter,
+    preferenceFilter,
+    schoolFilter,
+    roleFilter,
+    sortBy,
+    searchKeys,
+    isDelegate,
+  ]);
 
   /**
    * Toplu gönderim hedefleri. Ekrandaki arama/filtre durumundan BAĞIMSIZDIR:
@@ -571,14 +816,92 @@ export function SubmissionsTable<T extends Row>({
     [rows],
   );
 
-  async function setStatus(id: string, status: ApplicationStatus) {
+  const hasActiveFilters = Boolean(
+    search ||
+      statusFilter !== "hepsi" ||
+      committeeFilter !== "hepsi" ||
+      preferenceFilter !== "hepsi" ||
+      schoolFilter !== "hepsi" ||
+      roleFilter !== "hepsi",
+  );
+
+  function clearAllFilters() {
+    setSearch("");
+    setStatusFilter("hepsi");
+    setCommitteeFilter("hepsi");
+    setPreferenceFilter("hepsi");
+    setSchoolFilter("hepsi");
+    setRoleFilter("hepsi");
+  }
+
+  async function acceptWithCommittee(row: T, committeeId: string) {
+    if (!committeeId) {
+      toast.error("Lütfen kabul edilecek komiteyi seçin.");
+      return;
+    }
+    const db = getDb();
+    if (!db) return;
+
+    try {
+      await updateDoc(doc(db, path, row.id), {
+        status: "kabul",
+        assignedCommittee: committeeId,
+      });
+
+      const name = String(row.name ?? row.person ?? "Aday");
+      toast.success(`${name} — ${committeeName(committeeId)} komitesine kabul edildi.`);
+
+      if (selectedRow && selectedRow.id === row.id) {
+        setSelectedRow((prev) =>
+          prev
+            ? ({ ...prev, status: "kabul", assignedCommittee: committeeId } as T)
+            : null,
+        );
+        setDecisionCommittee(committeeId);
+      }
+      if (acceptModalRow && acceptModalRow.id === row.id) {
+        setAcceptModalRow(null);
+      }
+    } catch {
+      toast.error("Kabul işlemi kaydedilemedi.");
+    }
+  }
+
+  async function setStatus(id: string, status: ApplicationStatus, rowHint?: T) {
+    const target = rowHint ?? rows.find((r) => r.id === id);
+
+    // Delege/Chair kabul edilirken komite seçimi zorunludur
+    if (
+      status === "kabul" &&
+      isDelegate &&
+      target &&
+      getApplicantType(target) !== "admin"
+    ) {
+      openAcceptModal(target);
+      return;
+    }
+
     const db = getDb();
     if (!db) return;
     try {
-      await updateDoc(doc(db, path, id), { status });
+      const updateData: Record<string, unknown> = { status };
+      if (status !== "kabul" || (isDelegate && target && getApplicantType(target) === "admin")) {
+        updateData.assignedCommittee = deleteField();
+      }
+
+      await updateDoc(doc(db, path, id), updateData);
       toast.success(`Durum "${STATUS_SHORT[status]}" olarak güncellendi.`);
+
       if (selectedRow && selectedRow.id === id) {
-        setSelectedRow((prev) => (prev ? { ...prev, status } : null));
+        setSelectedRow((prev) => {
+          if (!prev) return null;
+          const next = { ...prev, status } as T;
+          if (status !== "kabul" || (isDelegate && getApplicantType(prev) === "admin")) {
+            delete (next as Record<string, unknown>).assignedCommittee;
+            setDecisionCommittee("");
+          }
+          return next;
+        });
       }
     } catch {
       toast.error("Durum güncellenemedi.");
@@ -590,7 +913,7 @@ export function SubmissionsTable<T extends Row>({
     const displayName = name ? `"${name}" adlı` : "Bu";
     if (
       !window.confirm(
-        `${displayName} başvuruyu kalıcı olarak silmek istediğinizden emin misiniz?\n\nBu işlem geri alınamaz.`
+        `${displayName} başvuruyu kalıcı olarak silmek istediğinizden emin misiniz?\n\nBu işlem geri alınamaz.`,
       )
     ) {
       return;
@@ -604,10 +927,13 @@ export function SubmissionsTable<T extends Row>({
       if (selectedRow && selectedRow.id === id) {
         setSelectedRow(null);
       }
+      if (acceptModalRow && acceptModalRow.id === id) {
+        setAcceptModalRow(null);
+      }
     } catch (err) {
       console.error("Silme hatası:", err);
       toast.error(
-        "Başvuru silinemedi. Firebase Console Kuralları'nda delete izninin açık olduğundan emin olun."
+        "Başvuru silinemedi. Firebase Console Kuralları'nda delete izninin açık olduğundan emin olun.",
       );
     }
   }
@@ -619,7 +945,7 @@ export function SubmissionsTable<T extends Row>({
     const count = target.length;
     if (
       !window.confirm(
-        `DİKKAT: Listedeki ${count} adet başvuru kalıcı olarak silinecek!\n\nBu işlem geri alınamaz. Devam etmek istiyor musunuz?`
+        `DİKKAT: Listedeki ${count} adet başvuru kalıcı olarak silinecek!\n\nBu işlem geri alınamaz. Devam etmek istiyor musunuz?`,
       )
     ) {
       return;
@@ -635,18 +961,17 @@ export function SubmissionsTable<T extends Row>({
       }
       toast.success(`${deletedCount} adet başvuru kalıcı olarak silindi.`);
       setSelectedRow(null);
+      setAcceptModalRow(null);
     } catch (err) {
       console.error("Toplu silme hatası:", err);
       toast.error(
-        "Başvurular silinirken bir hata oluştu. Firebase Console Kuralları'nı kontrol edin."
+        "Başvurular silinirken bir hata oluştu. Firebase Console Kuralları'nı kontrol edin.",
       );
     }
   }
 
   /**
    * KUSURSUZ VE SÜTUNLARI ÖZEL OLARAK GENİŞLETİLMİŞ GERÇEK EXCEL (.XLSX) DOSYASI
-   * Excel'de açıldığında sütunlar sıkışmaz; Ad Soyad, Okul, Adres ve Motivasyon sütunları
-   * önceden belirlenmiş geniş aralıklarla ferah ferah açılır!
    */
   function exportExcelFile(targetRows: T[], categoryLabel: string) {
     if (targetRows.length === 0) {
@@ -663,6 +988,7 @@ export function SubmissionsTable<T extends Row>({
         "Başvuru Türü",
         "Kayıt Tarihi",
         "Durum",
+        "Kabul Edilen Komite",
         "Ad Soyad",
         "Telefon",
         "E-posta",
@@ -678,80 +1004,134 @@ export function SubmissionsTable<T extends Row>({
         "Motivasyon Metni",
       ];
 
-      const dataRows = targetRows.map((row, i) => {
-        const choices = Array.isArray(row.choices) ? (row.choices as string[]) : [];
-        const schoolName =
-          row.school === "Diğer" && row.schoolOther
-            ? `${row.schoolOther} (Diğer)`
-            : String(row.school || row.schoolOther || "—");
-
-        const rawType = String(row.applicantType ?? "delege").toLowerCase();
-        const roleLabel =
-          rawType === "chair"
-            ? "Chair"
-            : rawType === "admin"
-              ? "Admin"
-              : "Delege";
-
-        const awardsOrEvents = String(
-          row.pastConferencesAndAwards || row.awards || "—",
-        );
-
-        const isRowAdmin = rawType === "admin";
-        const choice1 =
-          isRowAdmin
-            ? "—"
-            : committeeName(choices[0] || "");
-
-        return [
-          i + 1,
-          roleLabel,
-          row.createdAt ? dateFormat.format(row.createdAt) : "—",
-          STATUS_SHORT[row.status] || "Yeni",
-          String(row.name || "—"),
-          String(row.phone || "—"),
-          String(row.email || "—"),
-          String(row.city || "—"),
-          schoolName,
-          String(row.grade || "—"),
-          row.experience ? `${row.experience} konferans` : "0",
-          awardsOrEvents,
-          choice1,
-          rawType === "admin" ? "—" : committeeName(choices[1] || ""),
-          rawType === "admin" ? "—" : committeeName(choices[2] || ""),
-          String(row.address || "—"),
-          String(row.motivation || "—"),
-        ];
-      });
-
-      const ws = XLSX.utils.aoa_to_sheet([headers, ...dataRows]);
-
-      // EXCEL İÇİN ÖZEL GENİŞ SÜTUN ARALIKLARI (EXCELDE AÇILDIĞINDA ASLA DAR KALMAZ)
-      ws["!cols"] = [
+      const colWidthsConfig = [
         { wch: 8 },   // Sıra
-        { wch: 18 },  // Başvuru Türü (Delege / Chair / Admin)
+        { wch: 16 },  // Başvuru Türü
         { wch: 22 },  // Kayıt Tarihi
-        { wch: 16 },  // Durum
-        { wch: 32 },  // Ad Soyad (Ultra Geniş)
-        { wch: 22 },  // Telefon (Ferah)
-        { wch: 36 },  // E-posta (Geniş)
-        { wch: 20 },  // Şehir
-        { wch: 52 },  // Okul Adı (Devasa Genişlik)
+        { wch: 14 },  // Durum
+        { wch: 26 },  // Kabul Edilen Komite
+        { wch: 30 },  // Ad Soyad
+        { wch: 20 },  // Telefon
+        { wch: 34 },  // E-posta
+        { wch: 18 },  // Şehir
+        { wch: 48 },  // Okul Adı
         { wch: 14 },  // Sınıf
         { wch: 22 },  // Geçmiş Deneyim Sayısı
-        { wch: 45 },  // Katılınan Çalıştay/MUN ve Ödüller (Geniş)
-        { wch: 34 },  // 1. Tercih Komite / Departman
-        { wch: 32 },  // 2. Tercih Komite
-        { wch: 32 },  // 3. Tercih Komite
-        { wch: 70 },  // Açık Ev Adresi (Çok Geniş)
-        { wch: 95 },  // Motivasyon Metni (Ultra Geniş ve Ferah!)
+        { wch: 45 },  // Katılınan Çalıştay/MUN ve Ödüller
+        { wch: 30 },  // 1. Tercih Komite
+        { wch: 30 },  // 2. Tercih Komite
+        { wch: 30 },  // 3. Tercih Komite
+        { wch: 65 },  // Açık Ev Adresi
+        { wch: 90 },  // Motivasyon Metni
       ];
 
+      const buildWorksheet = (list: T[]) => {
+        const dataRows = list.map((row, i) => {
+          const choices = getRowChoices(row);
+          const schoolName = getRowSchool(row);
+          const rawType = getApplicantType(row);
+          const roleLabel =
+            rawType === "chair"
+              ? "Chair"
+              : rawType === "admin"
+                ? "Admin"
+                : "Delege";
+
+          const awardsOrEvents = String(
+            row.pastConferencesAndAwards || row.awards || "—",
+          );
+          const isRowAdmin = rawType === "admin";
+
+          return [
+            i + 1,
+            roleLabel,
+            row.createdAt ? dateFormat.format(row.createdAt) : "—",
+            STATUS_SHORT[row.status] || "Yeni",
+            getAcceptedCommitteeLabel(row),
+            String(row.name || "—"),
+            String(row.phone || "—"),
+            String(row.email || "—"),
+            String(row.city || "—"),
+            schoolName,
+            String(row.grade || "—"),
+            row.experience ? `${row.experience} konferans` : "0",
+            awardsOrEvents,
+            isRowAdmin ? "—" : committeeName(choices[0] || ""),
+            isRowAdmin ? "—" : committeeName(choices[1] || ""),
+            isRowAdmin ? "—" : committeeName(choices[2] || ""),
+            String(row.address || "—"),
+            String(row.motivation || "—"),
+          ];
+        });
+
+        const ws = XLSX.utils.aoa_to_sheet([headers, ...dataRows]);
+        ws["!cols"] = colWidthsConfig;
+        return ws;
+      };
+
+      const isAcceptedOnlyExport =
+        categoryLabel === "kabul-edilenler" ||
+        targetRows.every((r) => r.status === "kabul");
+
+      const sortedRows = isAcceptedOnlyExport
+        ? [...targetRows].sort((a, b) => {
+            const comCompare = getAcceptedCommitteeLabel(a).localeCompare(
+              getAcceptedCommitteeLabel(b),
+              "tr",
+            );
+            if (comCompare !== 0) return comCompare;
+            return String(a.name ?? "").localeCompare(String(b.name ?? ""), "tr");
+          })
+        : targetRows;
+
       const wb = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(wb, ws, "Delege Başvuruları");
+      XLSX.utils.book_append_sheet(
+        wb,
+        buildWorksheet(sortedRows),
+        isAcceptedOnlyExport ? "Tüm Kabul Edilenler" : "Delege Başvuruları",
+      );
+
+      // Kabul edilenler çıktısında birden fazla komite/grup varsa komitelere ayrılmış sekmeler de ekle
+      if (isAcceptedOnlyExport) {
+        const groupSheets: { name: string; list: T[] }[] = [];
+        for (const c of committees) {
+          const committeeRows = sortedRows.filter(
+            (r) =>
+              getApplicantType(r) !== "admin" &&
+              String(r.assignedCommittee ?? "") === c.id,
+          );
+          if (committeeRows.length > 0) {
+            groupSheets.push({ name: c.name.slice(0, 31), list: committeeRows });
+          }
+        }
+
+        const adminRows = sortedRows.filter((r) => getApplicantType(r) === "admin");
+        if (adminRows.length > 0) {
+          groupSheets.push({ name: "Admin Ekibi", list: adminRows });
+        }
+
+        const unassignedRows = sortedRows.filter(
+          (r) =>
+            getApplicantType(r) !== "admin" &&
+            (!r.assignedCommittee || r.assignedCommittee === "Admin"),
+        );
+        if (unassignedRows.length > 0) {
+          groupSheets.push({ name: "Komite Atanmamış", list: unassignedRows });
+        }
+
+        if (categoryLabel === "kabul-edilenler" || groupSheets.length > 1) {
+          for (const sheet of groupSheets) {
+            XLSX.utils.book_append_sheet(
+              wb,
+              buildWorksheet(sheet.list),
+              sheet.name,
+            );
+          }
+        }
+      }
+
       XLSX.writeFile(wb, `${csvName}-${safeTag}-${dateStr}.xlsx`);
     } else {
-      // Sponsorluk Listesi
       const headers = [
         "Sıra",
         "Kayıt Tarihi",
@@ -826,13 +1206,15 @@ export function SubmissionsTable<T extends Row>({
       return `"${s.trim()}"`;
     };
 
-    let csvContent = "\uFEFF"; // UTF-8 BOM
+    let csvContent = "\uFEFF";
 
     if (isDelegate) {
       const headers = [
         "Sıra",
+        "Başvuru Türü",
         "Kayıt Tarihi",
         "Durum",
+        "Kabul Edilen Komite",
         "Ad Soyad",
         "Telefon",
         "E-posta",
@@ -851,18 +1233,23 @@ export function SubmissionsTable<T extends Row>({
       const lines = [headers.join(";")];
 
       targetRows.forEach((row, i) => {
-        const choices = Array.isArray(row.choices) ? (row.choices as string[]) : [];
-        const schoolName =
-          row.school === "Diğer" && row.schoolOther
-            ? `${row.schoolOther} (Diğer)`
-            : String(row.school || row.schoolOther || "");
+        const choices = getRowChoices(row);
+        const schoolName = getRowSchool(row);
+        const rawType = getApplicantType(row);
+        const roleLabel =
+          rawType === "chair"
+            ? "Chair"
+            : rawType === "admin"
+              ? "Admin"
+              : "Delege";
+        const isRowAdmin = rawType === "admin";
 
-        const isRowAdmin =
-          String(row.applicantType ?? "delege").toLowerCase() === "admin";
         const line = [
           i + 1,
+          clean(roleLabel),
           row.createdAt ? dateFormat.format(row.createdAt) : "—",
           STATUS_SHORT[row.status] || "Yeni",
+          clean(getAcceptedCommitteeLabel(row)),
           clean(row.name),
           clean(row.phone),
           clean(row.email),
@@ -903,10 +1290,9 @@ export function SubmissionsTable<T extends Row>({
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       {/* 1. ÜST İSTATİSTİK KARTLARI */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 sm:gap-4">
-        {/* Toplam */}
         <div
           onClick={() => setStatusFilter("hepsi")}
           className={cn(
@@ -930,7 +1316,6 @@ export function SubmissionsTable<T extends Row>({
           </span>
         </div>
 
-        {/* Yeni (Bekleyen) */}
         <div
           onClick={() => setStatusFilter("yeni")}
           className={cn(
@@ -954,7 +1339,6 @@ export function SubmissionsTable<T extends Row>({
           </span>
         </div>
 
-        {/* Kabul Edilen */}
         <div
           onClick={() => setStatusFilter("kabul")}
           className={cn(
@@ -974,11 +1358,10 @@ export function SubmissionsTable<T extends Row>({
             {counts.kabul}
           </div>
           <span className="mt-1 block text-[11px] text-muted-foreground">
-            Onaylanan delegeler
+            Komitelere kabul edilenler
           </span>
         </div>
 
-        {/* Reddedilen */}
         <div
           onClick={() => setStatusFilter("red")}
           className={cn(
@@ -1003,80 +1386,255 @@ export function SubmissionsTable<T extends Row>({
         </div>
       </div>
 
-      {/* 2. ARAÇ ÇUBUĞU */}
-      <div className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4 lg:flex-row lg:items-center lg:justify-between">
-        {/* Sol Filtreler */}
-        <div className="flex flex-wrap items-center gap-2">
-          {/* Durum Butonları */}
-          <div className="inline-flex rounded-lg border border-border bg-white/[0.03] p-1">
-            {(["hepsi", "yeni", "kabul", "red"] as const).map((key) => (
+      {/* 1B. KOMİTELERE GÖRE KABUL DAĞILIMI (Delege sekmesi) */}
+      {isDelegate && rows.length > 0 && (
+        <div className="rounded-xl border border-border bg-card/60 p-3.5">
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+              Komitelere Göre Kabul Edilenler (Filtrelemek için tıklayın)
+            </span>
+            {preferenceFilter === "kabul" && (
               <button
-                key={key}
                 type="button"
-                onClick={() => setStatusFilter(key)}
-                className={cn(
-                  "rounded-md px-3 py-1.5 text-[12px] font-medium transition-colors",
-                  statusFilter === key
-                    ? "bg-accent/20 text-accent shadow-sm"
-                    : "text-muted-foreground hover:text-foreground",
-                )}
+                onClick={() => {
+                  setStatusFilter("hepsi");
+                  setPreferenceFilter("hepsi");
+                  setCommitteeFilter("hepsi");
+                }}
+                className="text-[11.5px] font-medium text-accent hover:underline"
               >
-                {key === "hepsi" ? "Tümü" : STATUS_SHORT[key]}
-                <span className="ml-1.5 opacity-60">({counts[key]})</span>
+                Komite kabul filtresini kaldır
               </button>
-            ))}
+            )}
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {committees.map((c) => {
+              const cnt = committeeAcceptedCounts.countsById[c.id] ?? 0;
+              const isActive =
+                statusFilter === "kabul" &&
+                preferenceFilter === "kabul" &&
+                committeeFilter === c.id;
+              return (
+                <button
+                  key={c.id}
+                  type="button"
+                  onClick={() => {
+                    if (isActive) {
+                      setStatusFilter("hepsi");
+                      setPreferenceFilter("hepsi");
+                      setCommitteeFilter("hepsi");
+                    } else {
+                      setStatusFilter("kabul");
+                      setPreferenceFilter("kabul");
+                      setCommitteeFilter(c.id);
+                    }
+                  }}
+                  className={cn(
+                    "inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[12px] font-medium transition-colors",
+                    isActive
+                      ? "border-emerald-500/60 bg-emerald-500/20 text-emerald-300"
+                      : cnt > 0
+                        ? "border-emerald-500/25 bg-emerald-500/5 text-foreground hover:border-emerald-500/45 hover:bg-emerald-500/15"
+                        : "border-border/70 bg-white/[0.02] text-muted-foreground hover:border-border hover:text-foreground",
+                  )}
+                >
+                  <span>{c.name}</span>
+                  <span
+                    className={cn(
+                      "tnum rounded px-1.5 py-0.2 text-[11px] font-bold",
+                      cnt > 0
+                        ? "bg-emerald-500/20 text-emerald-300"
+                        : "bg-white/5 text-muted-foreground",
+                    )}
+                  >
+                    {cnt}
+                  </span>
+                </button>
+              );
+            })}
+
+            {committeeAcceptedCounts.adminAccepted > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setStatusFilter("kabul");
+                  setRoleFilter("admin");
+                  setPreferenceFilter("hepsi");
+                  setCommitteeFilter("hepsi");
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/25 bg-emerald-500/5 px-2.5 py-1 text-[12px] font-medium text-foreground transition-colors hover:border-emerald-500/45 hover:bg-emerald-500/15"
+              >
+                <span>Admin</span>
+                <span className="tnum rounded bg-emerald-500/20 px-1.5 py-0.2 text-[11px] font-bold text-emerald-300">
+                  {committeeAcceptedCounts.adminAccepted}
+                </span>
+              </button>
+            )}
+
+            {committeeAcceptedCounts.unassignedAccepted > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setStatusFilter("kabul");
+                  setPreferenceFilter("hepsi");
+                  setCommitteeFilter("hepsi");
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-[12px] font-medium text-amber-300 transition-colors hover:bg-amber-500/20"
+              >
+                <span>Komite Seçilmemiş</span>
+                <span className="tnum rounded bg-amber-500/20 px-1.5 py-0.2 text-[11px] font-bold">
+                  {committeeAcceptedCounts.unassignedAccepted}
+                </span>
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* 2. ARAÇ ÇUBUĞU */}
+      <div className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4">
+        {/* Üst Filtre Satırı */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Durum Butonları */}
+            <div className="inline-flex rounded-lg border border-border bg-white/[0.03] p-1">
+              {(["hepsi", "yeni", "kabul", "red"] as const).map((key) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setStatusFilter(key)}
+                  className={cn(
+                    "rounded-md px-3 py-1.5 text-[12px] font-medium transition-colors",
+                    statusFilter === key
+                      ? "bg-accent/20 text-accent shadow-sm"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  {key === "hepsi" ? "Tümü" : STATUS_SHORT[key]}
+                  <span className="ml-1.5 opacity-60">({counts[key]})</span>
+                </button>
+              ))}
+            </div>
+
+            {/* Başvuru Türü Filtresi (Delege, Chair, Admin) */}
+            {isDelegate && (
+              <div className="inline-flex rounded-lg border border-border bg-white/[0.03] p-1">
+                {(["hepsi", "delege", "chair", "admin"] as const).map((rKey) => {
+                  const count =
+                    rKey === "hepsi"
+                      ? rows.length
+                      : rows.filter((r) => getApplicantType(r) === rKey).length;
+                  return (
+                    <button
+                      key={rKey}
+                      type="button"
+                      onClick={() => setRoleFilter(rKey)}
+                      className={cn(
+                        "rounded-md px-3 py-1.5 text-[12px] font-medium transition-colors",
+                        roleFilter === rKey
+                          ? "bg-accent/20 text-accent shadow-sm"
+                          : "text-muted-foreground hover:text-foreground",
+                      )}
+                    >
+                      {rKey === "hepsi"
+                        ? "Tüm Roller"
+                        : rKey === "chair"
+                          ? "Chair"
+                          : rKey === "admin"
+                            ? "Admin"
+                            : "Delege"}
+                      <span className="ml-1.5 opacity-60">({count})</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
-          {/* Başvuru Türü Filtresi (Delege, Chair, Admin) */}
-          {isDelegate && (
-            <div className="inline-flex rounded-lg border border-border bg-white/[0.03] p-1">
-              {(["hepsi", "delege", "chair", "admin"] as const).map((rKey) => {
-                const count =
-                  rKey === "hepsi"
-                    ? rows.length
-                    : rows.filter(
-                        (r) =>
-                          String(r.applicantType ?? "delege").toLowerCase() ===
-                          rKey,
-                      ).length;
-                return (
+          {/* Görünüm Değiştirici (Tablo / Kart) */}
+          <div className="inline-flex items-center rounded-lg border border-border bg-white/[0.03] p-1">
+            <button
+              type="button"
+              onClick={() => setViewMode("tablo")}
+              className={cn(
+                "inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[12px] font-medium transition-colors",
+                viewMode === "tablo"
+                  ? "bg-accent/20 text-accent shadow-sm"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              <List className="size-3.5" />
+              <span>Tablo</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode("kart")}
+              className={cn(
+                "inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[12px] font-medium transition-colors",
+                viewMode === "kart"
+                  ? "bg-accent/20 text-accent shadow-sm"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              <LayoutGrid className="size-3.5" />
+              <span>Kartlar</span>
+            </button>
+          </div>
+        </div>
+
+        {/* İkinci Satır: 1/2/3. Tercih, Komite, Okul Filtreleri + Arama & İşlemler */}
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+          {/* Komite, Tercih Sırası ve Okul Filtreleri */}
+          {isDelegate ? (
+            <div className="flex flex-wrap items-center gap-2">
+              {/* Tercih Sırası (1/2/3. Tercih veya Kabul Edilen) */}
+              <div className="inline-flex flex-wrap rounded-lg border border-border bg-white/[0.03] p-1">
+                {(
+                  [
+                    { id: "hepsi", label: "Tüm Tercihler" },
+                    { id: "1", label: "1. Tercih" },
+                    { id: "2", label: "2. Tercih" },
+                    { id: "3", label: "3. Tercih" },
+                    { id: "kabul", label: "Kabul Edilen" },
+                  ] as const
+                ).map((p) => (
                   <button
-                    key={rKey}
+                    key={p.id}
                     type="button"
-                    onClick={() => setRoleFilter(rKey)}
+                    onClick={() => setPreferenceFilter(p.id)}
                     className={cn(
-                      "rounded-md px-3 py-1.5 text-[12px] font-medium transition-colors",
-                      roleFilter === rKey
-                        ? "bg-accent/20 text-accent shadow-sm"
+                      "rounded-md px-2.5 py-1 text-[12px] font-medium transition-colors",
+                      preferenceFilter === p.id
+                        ? p.id === "kabul"
+                          ? "bg-emerald-500/20 text-emerald-300 shadow-sm"
+                          : "bg-accent/20 text-accent shadow-sm"
                         : "text-muted-foreground hover:text-foreground",
                     )}
                   >
-                    {rKey === "hepsi"
-                      ? "Tüm Roller"
-                      : rKey === "chair"
-                        ? "Chair"
-                        : rKey === "admin"
-                          ? "Admin"
-                          : "Delege"}
-                    <span className="ml-1.5 opacity-60">({count})</span>
+                    {p.label}
                   </button>
-                );
-              })}
-            </div>
-          )}
+                ))}
+              </div>
 
-          {/* Komite Filtresi */}
-          {isDelegate && (
-            <div className="relative">
+              {/* Komite Seçimi */}
               <select
                 value={committeeFilter}
                 onChange={(e) => setCommitteeFilter(e.target.value)}
+                aria-label="Komiteye göre filtrele"
                 className="h-9 rounded-lg border border-input bg-white/5 pl-3 pr-8 text-[12.5px] text-foreground outline-none transition-colors [color-scheme:dark] focus:border-ring"
               >
-                <option value="hepsi">Tüm Komiteler ({rows.length})</option>
+                <option value="hepsi">
+                  Tüm Komiteler (
+                  {
+                    rows.filter((r) =>
+                      matchesCommitteeAndPref(r, "hepsi", preferenceFilter),
+                    ).length
+                  }
+                  )
+                </option>
                 {committees.map((c) => {
                   const comCount = rows.filter((r) =>
-                    Array.isArray(r.choices) && (r.choices as string[]).includes(c.id),
+                    matchesCommitteeAndPref(r, c.id, preferenceFilter),
                   ).length;
                   return (
                     <option key={c.id} value={c.id}>
@@ -1085,293 +1643,535 @@ export function SubmissionsTable<T extends Row>({
                   );
                 })}
               </select>
+
+              {/* Okul Filtresi */}
+              <select
+                value={schoolFilter}
+                onChange={(e) => setSchoolFilter(e.target.value)}
+                aria-label="Okula göre filtrele"
+                className="h-9 max-w-[260px] rounded-lg border border-input bg-white/5 pl-3 pr-8 text-[12.5px] text-foreground outline-none transition-colors [color-scheme:dark] focus:border-ring"
+              >
+                <option value="hepsi">Tüm Okullar ({rows.length})</option>
+                {schoolOptions.map((opt) => (
+                  <option key={opt.key} value={opt.key}>
+                    {opt.label} ({opt.count})
+                  </option>
+                ))}
+              </select>
+
+              {/* Sıralama (Tarih / Deneyim) */}
+              <select
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as SortMode)}
+                aria-label="Sıralama ölçütü"
+                className="h-9 rounded-lg border border-input bg-white/5 pl-3 pr-8 text-[12.5px] text-foreground outline-none transition-colors [color-scheme:dark] focus:border-ring"
+              >
+                <option value="date-desc">Sırala: Yeni → Eski</option>
+                <option value="date-asc">Sırala: Eski → Yeni</option>
+                <option value="exp-desc">Deneyim: Çok → Az</option>
+                <option value="exp-asc">Deneyim: Az → Çok</option>
+              </select>
+
+              {hasActiveFilters && (
+                <button
+                  type="button"
+                  onClick={clearAllFilters}
+                  className="inline-flex h-9 items-center gap-1 rounded-lg border border-border bg-white/[0.03] px-2.5 text-[12px] text-muted-foreground transition-colors hover:border-accent/40 hover:text-foreground"
+                >
+                  <X className="size-3.5" />
+                  <span>Temizle</span>
+                </button>
+              )}
             </div>
+          ) : (
+            <div />
           )}
-        </div>
 
-        {/* Sağ: Arama, Sıfırlama ve GENİŞ EXCEL İNDİRME */}
-        <div className="flex items-center gap-2">
-          <div className="relative flex-1 sm:w-60">
-            <Search className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
-            <input
-              type="search"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Ad, telefon, okul veya şehir ara..."
-              className="h-9.5 w-full rounded-lg border border-input bg-white/5 pl-9 pr-3 text-[13px] text-foreground outline-none transition-colors placeholder:text-muted-foreground/60 focus:border-ring focus:ring-2 focus:ring-ring/20"
-            />
-          </div>
-
-          {/* Tablo Sütun Genişliği Sıfırlama Butonu */}
-          <button
-            type="button"
-            onClick={resetWidths}
-            title="Tablo sütun genişliklerini ferah varsayılana getir"
-            className="inline-flex size-9.5 items-center justify-center rounded-lg border border-border bg-white/5 text-muted-foreground transition-colors hover:border-accent hover:text-foreground"
-          >
-            <RotateCcw className="size-3.5" />
-          </button>
-
-          {/* EXCEL / CSV İNDİRME DROPDOWN */}
-          <div className="relative" ref={exportMenuRef}>
-            <div className="inline-flex rounded-lg shadow-sm">
-              {/* Ana Buton: Doğrudan Genişletilmiş .XLSX Excel Dosyası İndirir */}
-              <button
-                type="button"
-                onClick={() =>
-                  exportExcelFile(
-                    filtered,
-                    statusFilter === "hepsi"
-                      ? "filtreli-liste"
-                      : `${statusFilter}-olanlar`,
-                  )
-                }
-                disabled={filtered.length === 0}
-                title="Başvuruları Excel (.xlsx) olarak indir"
-                className="inline-flex h-9.5 items-center gap-2 rounded-l-lg bg-emerald-600 px-3.5 text-[13px] font-semibold text-white transition-all hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-40"
-              >
-                <FileSpreadsheet className="size-4" />
-                <span>Excel İndir</span>
-                <span className="rounded bg-black/20 px-1.5 py-0.5 text-[11px] font-bold">
-                  {filtered.length}
-                </span>
-              </button>
-
-              {/* Açılır Menü Oku */}
-              <button
-                type="button"
-                onClick={() => setExportMenuOpen((prev) => !prev)}
-                disabled={rows.length === 0}
-                title="Kabul, red veya tüm başvurular için Excel seçenekleri"
-                className="inline-flex h-9.5 items-center justify-center rounded-r-lg border-l border-emerald-700 bg-emerald-600 px-2 text-white transition-all hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-40"
-              >
-                <ChevronDown className="size-4" />
-              </button>
+          {/* Sağ: Arama, Sıfırlama, Excel, Mail ve Sil */}
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative min-w-[200px] flex-1 sm:w-56 sm:flex-none">
+              <Search className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+              <input
+                type="search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Ad, okul, şehir veya deneyim ara..."
+                className="h-9.5 w-full rounded-lg border border-input bg-white/5 pl-9 pr-3 text-[13px] text-foreground outline-none transition-colors placeholder:text-muted-foreground/60 focus:border-ring focus:ring-2 focus:ring-ring/20"
+              />
             </div>
 
-            {/* Açılır Menü */}
-            {exportMenuOpen && (
-              <div className="absolute right-0 top-full z-50 mt-1.5 w-72 rounded-xl border border-border bg-card p-2 shadow-2xl animate-in fade-in zoom-in-95 duration-150">
-                <div className="px-2 py-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                  Excel (.xlsx) Olarak İndir
-                </div>
+            {viewMode === "tablo" && (
+              <button
+                type="button"
+                onClick={resetWidths}
+                title="Tablo sütun genişliklerini ferah varsayılana getir"
+                className="inline-flex size-9.5 items-center justify-center rounded-lg border border-border bg-white/5 text-muted-foreground transition-colors hover:border-accent hover:text-foreground"
+              >
+                <RotateCcw className="size-3.5" />
+              </button>
+            )}
 
-                <div className="mt-1 space-y-0.5">
-                  {/* Tüm Başvurular */}
-                  <button
-                    type="button"
-                    onClick={() => exportExcelFile(rows, "tum-basvurular")}
-                    className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-[12.5px] font-medium text-foreground transition-colors hover:bg-white/6"
-                  >
-                    <span className="flex items-center gap-2">
-                      <Users className="size-3.5 text-accent" />
-                      Tüm Başvurular (.xlsx)
-                    </span>
-                    <span className="tnum rounded bg-white/10 px-1.5 py-0.5 text-[11px] text-muted-foreground">
-                      {counts.hepsi}
-                    </span>
-                  </button>
+            {/* EXCEL / CSV İNDİRME DROPDOWN */}
+            <div className="relative" ref={exportMenuRef}>
+              <div className="inline-flex rounded-lg shadow-sm">
+                <button
+                  type="button"
+                  onClick={() =>
+                    exportExcelFile(
+                      filtered,
+                      !hasActiveFilters
+                        ? "tum-basvurular"
+                        : statusFilter === "kabul" &&
+                            committeeFilter === "hepsi" &&
+                            schoolFilter === "hepsi" &&
+                            preferenceFilter === "hepsi" &&
+                            roleFilter === "hepsi" &&
+                            !search
+                          ? "kabul-edilenler"
+                          : "filtreli-liste",
+                    )
+                  }
+                  disabled={filtered.length === 0}
+                  title="Başvuruları Excel (.xlsx) olarak indir"
+                  className="inline-flex h-9.5 items-center gap-2 rounded-l-lg bg-emerald-600 px-3.5 text-[13px] font-semibold text-white transition-all hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  <FileSpreadsheet className="size-4" />
+                  <span>Excel İndir</span>
+                  <span className="rounded bg-black/20 px-1.5 py-0.5 text-[11px] font-bold">
+                    {filtered.length}
+                  </span>
+                </button>
 
-                  {/* Sadece Kabul Edilenler */}
-                  <button
-                    type="button"
-                    onClick={() =>
-                      exportExcelFile(
-                        rows.filter((r) => r.status === "kabul"),
-                        "kabul-edilenler",
-                      )
-                    }
-                    className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-[12.5px] font-medium text-emerald-400 transition-colors hover:bg-emerald-500/10"
-                  >
-                    <span className="flex items-center gap-2">
-                      <CheckCircle2 className="size-3.5 text-emerald-400" />
-                      Kabul Edilenler (.xlsx)
-                    </span>
-                    <span className="tnum rounded bg-emerald-500/20 px-1.5 py-0.5 text-[11px] font-semibold text-emerald-300">
-                      {counts.kabul}
-                    </span>
-                  </button>
+                <button
+                  type="button"
+                  onClick={() => setExportMenuOpen((prev) => !prev)}
+                  disabled={rows.length === 0}
+                  title="Kabul, red veya tüm başvurular için Excel seçenekleri"
+                  className="inline-flex h-9.5 items-center justify-center rounded-r-lg border-l border-emerald-700 bg-emerald-600 px-2 text-white transition-all hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  <ChevronDown className="size-4" />
+                </button>
+              </div>
 
-                  {/* Sadece İncelenecekler (Yeni) */}
-                  <button
-                    type="button"
-                    onClick={() =>
-                      exportExcelFile(
-                        rows.filter((r) => r.status === "yeni"),
-                        "incelenecek-yeni",
-                      )
-                    }
-                    className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-[12.5px] font-medium text-amber-400 transition-colors hover:bg-amber-500/10"
-                  >
-                    <span className="flex items-center gap-2">
-                      <Clock className="size-3.5 text-amber-400" />
-                      İncelenecekler (Yeni) (.xlsx)
-                    </span>
-                    <span className="tnum rounded bg-amber-500/20 px-1.5 py-0.5 text-[11px] font-semibold text-amber-300">
-                      {counts.yeni}
-                    </span>
-                  </button>
+              {exportMenuOpen && (
+                <div className="absolute right-0 top-full z-50 mt-1.5 w-80 rounded-xl border border-border bg-card p-2 shadow-2xl animate-in fade-in zoom-in-95 duration-150">
+                  <div className="px-2 py-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                    Excel (.xlsx) Olarak İndir
+                  </div>
 
-                  {/* Sadece Reddedilenler */}
-                  <button
-                    type="button"
-                    onClick={() =>
-                      exportExcelFile(
-                        rows.filter((r) => r.status === "red"),
-                        "reddedilenler",
-                      )
-                    }
-                    className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-[12.5px] font-medium text-rose-400 transition-colors hover:bg-rose-500/10"
-                  >
-                    <span className="flex items-center gap-2">
-                      <XCircle className="size-3.5 text-rose-400" />
-                      Reddedilenler (.xlsx)
-                    </span>
-                    <span className="tnum rounded bg-rose-500/20 px-1.5 py-0.5 text-[11px] font-semibold text-rose-300">
-                      {counts.red}
-                    </span>
-                  </button>
-
-                  {/* Aktif Filtreli Liste */}
-                  {(search || statusFilter !== "hepsi" || committeeFilter !== "hepsi") && (
+                  <div className="mt-1 space-y-0.5">
                     <button
                       type="button"
-                      onClick={() =>
-                        exportExcelFile(filtered, "mevcut-filtrelenmis-liste")
-                      }
+                      onClick={() => exportExcelFile(rows, "tum-basvurular")}
                       className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-[12.5px] font-medium text-foreground transition-colors hover:bg-white/6"
                     >
                       <span className="flex items-center gap-2">
-                        <Filter className="size-3.5 text-accent" />
-                        Mevcut Filtreli Liste (.xlsx)
+                        <Users className="size-3.5 text-accent" />
+                        Tüm Başvurular (.xlsx)
                       </span>
-                      <span className="tnum rounded bg-white/10 px-1.5 py-0.5 text-[11px] font-semibold text-accent">
-                        {filtered.length}
+                      <span className="tnum rounded bg-white/10 px-1.5 py-0.5 text-[11px] text-muted-foreground">
+                        {counts.hepsi}
                       </span>
                     </button>
-                  )}
-                </div>
 
-                {/* Alternatif Düz Metin CSV Seçeneği */}
-                <div className="mt-2 border-t border-border pt-1.5">
-                  <div className="px-2 py-0.5 text-[10.5px] font-medium uppercase tracking-wider text-muted-foreground/70">
-                    Alternatif Format
+                    <button
+                      type="button"
+                      onClick={() =>
+                        exportExcelFile(
+                          rows.filter((r) => r.status === "kabul"),
+                          "kabul-edilenler",
+                        )
+                      }
+                      className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-[12.5px] font-medium text-emerald-400 transition-colors hover:bg-emerald-500/10"
+                    >
+                      <div>
+                        <span className="flex items-center gap-2">
+                          <CheckCircle2 className="size-3.5 text-emerald-400" />
+                          Kabul Edilenler (.xlsx)
+                        </span>
+                        {isDelegate && (
+                          <span className="ml-5.5 block text-[10.5px] font-normal text-emerald-400/75">
+                            Komitelere ayrılmış ayrı sayfalarla
+                          </span>
+                        )}
+                      </div>
+                      <span className="tnum rounded bg-emerald-500/20 px-1.5 py-0.5 text-[11px] font-semibold text-emerald-300">
+                        {counts.kabul}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        exportExcelFile(
+                          rows.filter((r) => r.status === "yeni"),
+                          "incelenecek-yeni",
+                        )
+                      }
+                      className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-[12.5px] font-medium text-amber-400 transition-colors hover:bg-amber-500/10"
+                    >
+                      <span className="flex items-center gap-2">
+                        <Clock className="size-3.5 text-amber-400" />
+                        İncelenecekler (Yeni) (.xlsx)
+                      </span>
+                      <span className="tnum rounded bg-amber-500/20 px-1.5 py-0.5 text-[11px] font-semibold text-amber-300">
+                        {counts.yeni}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        exportExcelFile(
+                          rows.filter((r) => r.status === "red"),
+                          "reddedilenler",
+                        )
+                      }
+                      className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-[12.5px] font-medium text-rose-400 transition-colors hover:bg-rose-500/10"
+                    >
+                      <span className="flex items-center gap-2">
+                        <XCircle className="size-3.5 text-rose-400" />
+                        Reddedilenler (.xlsx)
+                      </span>
+                      <span className="tnum rounded bg-rose-500/20 px-1.5 py-0.5 text-[11px] font-semibold text-rose-300">
+                        {counts.red}
+                      </span>
+                    </button>
+
+                    {hasActiveFilters && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          exportExcelFile(filtered, "mevcut-filtrelenmis-liste")
+                        }
+                        className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-[12.5px] font-medium text-foreground transition-colors hover:bg-white/6"
+                      >
+                        <span className="flex items-center gap-2">
+                          <Filter className="size-3.5 text-accent" />
+                          Mevcut Filtreli Liste (.xlsx)
+                        </span>
+                        <span className="tnum rounded bg-white/10 px-1.5 py-0.5 text-[11px] font-semibold text-accent">
+                          {filtered.length}
+                        </span>
+                      </button>
+                    )}
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => exportCleanCsv(filtered, "csv-liste")}
-                    className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-[12px] text-muted-foreground transition-colors hover:bg-white/6 hover:text-foreground"
-                  >
-                    <span className="flex items-center gap-2">
-                      <Download className="size-3.5" />
-                      Düz Metin (.csv) İndir
-                    </span>
-                    <span className="tnum text-[11px]">{filtered.length}</span>
-                  </button>
+
+                  <div className="mt-2 border-t border-border pt-1.5">
+                    <div className="px-2 py-0.5 text-[10.5px] font-medium uppercase tracking-wider text-muted-foreground/70">
+                      Alternatif Format
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => exportCleanCsv(filtered, "csv-liste")}
+                      className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-[12px] text-muted-foreground transition-colors hover:bg-white/6 hover:text-foreground"
+                    >
+                      <span className="flex items-center gap-2">
+                        <Download className="size-3.5" />
+                        Düz Metin (.csv) İndir
+                      </span>
+                      <span className="tnum text-[11px]">{filtered.length}</span>
+                    </button>
+                  </div>
                 </div>
-              </div>
+              )}
+            </div>
+
+            {isDelegate && rows.length > 0 && (
+              <>
+                <button
+                  type="button"
+                  disabled={bulkQueue.kabul.length === 0}
+                  onClick={() => openBulkModal("kabul")}
+                  title={
+                    bulkQueue.kabul.length === 0
+                      ? "Durumu kabul olan ve henüz mail gönderilmemiş aday yok"
+                      : "Yalnızca durumu kabul olan adaylara kabul maili gönder"
+                  }
+                  className="inline-flex h-9.5 items-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 text-[12.5px] font-semibold text-emerald-400 transition-colors hover:bg-emerald-500/20 disabled:cursor-not-allowed disabled:opacity-35"
+                >
+                  <CheckCircle2 className="size-3.5" />
+                  <span className="hidden sm:inline">
+                    Kabul maili ({bulkQueue.kabul.length})
+                  </span>
+                  <span className="sm:hidden">Kabul ({bulkQueue.kabul.length})</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={bulkQueue.red.length === 0}
+                  onClick={() => openBulkModal("red")}
+                  title={
+                    bulkQueue.red.length === 0
+                      ? "Durumu red olan ve henüz mail gönderilmemiş aday yok"
+                      : "Yalnızca durumu red olan adaylara red maili gönder"
+                  }
+                  className="inline-flex h-9.5 items-center gap-1.5 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 text-[12.5px] font-semibold text-rose-400 transition-colors hover:bg-rose-500/20 disabled:cursor-not-allowed disabled:opacity-35"
+                >
+                  <XCircle className="size-3.5" />
+                  <span className="hidden sm:inline">
+                    Red maili ({bulkQueue.red.length})
+                  </span>
+                  <span className="sm:hidden">Red ({bulkQueue.red.length})</span>
+                </button>
+              </>
+            )}
+
+            {filtered.length > 0 && (
+              <button
+                type="button"
+                onClick={deleteAllSubmissions}
+                title="Gösterilen başvuruları kalıcı olarak sil"
+                className="inline-flex h-9.5 items-center gap-1.5 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 text-[12.5px] font-semibold text-rose-400 transition-colors hover:bg-rose-500/20"
+              >
+                <Trash2 className="size-3.5" />
+                <span className="hidden sm:inline">
+                  {filtered.length === rows.length
+                    ? "Tümünü Sil"
+                    : `Filtrelenenleri Sil (${filtered.length})`}
+                </span>
+                <span className="sm:hidden">Sil</span>
+              </button>
             )}
           </div>
-
-          {/* Toplu Karar E-postası: kabul ve red tamamen ayrı düğmeler */}
-          {isDelegate && rows.length > 0 && (
-            <>
-              <button
-                type="button"
-                disabled={bulkQueue.kabul.length === 0}
-                onClick={() => openBulkModal("kabul")}
-                title={
-                  bulkQueue.kabul.length === 0
-                    ? "Durumu kabul olan ve henüz mail gönderilmemiş aday yok"
-                    : "Yalnızca durumu kabul olan adaylara kabul maili gönder"
-                }
-                className="inline-flex h-9.5 items-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 text-[12.5px] font-semibold text-emerald-400 transition-colors hover:bg-emerald-500/20 disabled:cursor-not-allowed disabled:opacity-35"
-              >
-                <CheckCircle2 className="size-3.5" />
-                <span className="hidden sm:inline">
-                  Kabul maili ({bulkQueue.kabul.length})
-                </span>
-                <span className="sm:hidden">Kabul ({bulkQueue.kabul.length})</span>
-              </button>
-              <button
-                type="button"
-                disabled={bulkQueue.red.length === 0}
-                onClick={() => openBulkModal("red")}
-                title={
-                  bulkQueue.red.length === 0
-                    ? "Durumu red olan ve henüz mail gönderilmemiş aday yok"
-                    : "Yalnızca durumu red olan adaylara red maili gönder"
-                }
-                className="inline-flex h-9.5 items-center gap-1.5 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 text-[12.5px] font-semibold text-rose-400 transition-colors hover:bg-rose-500/20 disabled:cursor-not-allowed disabled:opacity-35"
-              >
-                <XCircle className="size-3.5" />
-                <span className="hidden sm:inline">
-                  Red maili ({bulkQueue.red.length})
-                </span>
-                <span className="sm:hidden">Red ({bulkQueue.red.length})</span>
-              </button>
-            </>
-          )}
-
-          {/* Toplu Silme Butonu */}
-          {filtered.length > 0 && (
-            <button
-              type="button"
-              onClick={deleteAllSubmissions}
-              title="Gösterilen başvuruları kalıcı olarak sil"
-              className="inline-flex h-9.5 items-center gap-1.5 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 text-[12.5px] font-semibold text-rose-400 transition-colors hover:bg-rose-500/20"
-            >
-              <Trash2 className="size-3.5" />
-              <span className="hidden sm:inline">
-                {filtered.length === rows.length
-                  ? "Tümünü Sil"
-                  : `Filtrelenenleri Sil (${filtered.length})`}
-              </span>
-              <span className="sm:hidden">Sil</span>
-            </button>
-          )}
         </div>
       </div>
 
-      {/* 3. ANA TABLO (GENİŞLETİLMİŞ VE SÜRÜKLENEBİLİR SÜTUNLAR) */}
-      <div className="overflow-hidden rounded-xl border border-border bg-card shadow-sm">
-        {loading ? (
-          <div className="flex h-56 flex-col items-center justify-center gap-3">
-            <div className="size-6 animate-spin rounded-full border-2 border-border border-t-accent" />
-            <span className="text-[13px] text-muted-foreground">
-              Başvurular yükleniyor…
-            </span>
-          </div>
-        ) : filtered.length === 0 ? (
-          <div className="p-12 text-center">
-            <p className="text-[14px] text-muted-foreground">
-              {rows.length === 0
-                ? emptyLabel
-                : "Arama veya filtre kriterlerinize uyan başvuru bulunamadı."}
-            </p>
-            {rows.length > 0 && (
-              <button
-                type="button"
-                onClick={() => {
-                  setSearch("");
-                  setStatusFilter("hepsi");
-                  setCommitteeFilter("hepsi");
-                }}
-                className="mt-3 text-[13px] text-accent hover:underline"
+      {/* 3. ANA LİSTE (TABLO VEYA KART GÖRÜNÜMÜ) */}
+      {loading ? (
+        <div className="flex h-56 flex-col items-center justify-center gap-3 rounded-xl border border-border bg-card shadow-sm">
+          <div className="size-6 animate-spin rounded-full border-2 border-border border-t-accent" />
+          <span className="text-[13px] text-muted-foreground">
+            Başvurular yükleniyor…
+          </span>
+        </div>
+      ) : filtered.length === 0 ? (
+        <div className="rounded-xl border border-border bg-card p-12 text-center shadow-sm">
+          <p className="text-[14px] text-muted-foreground">
+            {rows.length === 0
+              ? emptyLabel
+              : "Arama veya filtre kriterlerinize uyan başvuru bulunamadı."}
+          </p>
+          {rows.length > 0 && (
+            <button
+              type="button"
+              onClick={clearAllFilters}
+              className="mt-3 text-[13px] text-accent hover:underline"
+            >
+              Filtreleri temizle
+            </button>
+          )}
+        </div>
+      ) : viewMode === "kart" ? (
+        /* KART GÖRÜNÜMÜ */
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+          {filtered.map((row, index) => {
+            const rawType = getApplicantType(row);
+            const isRowAdmin = rawType === "admin";
+            const choices = getRowChoices(row);
+            const schoolName = getRowSchool(row);
+            const exp = String(row.experience ?? "0");
+            const pastExp = getRowPastExperience(row);
+            const acceptedLabel = getAcceptedCommitteeLabel(row);
+
+            return (
+              <div
+                key={row.id}
+                onClick={() => openDetailModal(row)}
+                className="group flex cursor-pointer flex-col justify-between rounded-xl border border-border bg-card p-4 shadow-sm transition-all hover:border-accent/40 hover:bg-card/90"
               >
-                Filtreleri temizle
-              </button>
-            )}
-          </div>
-        ) : (
+                <div className="space-y-3">
+                  {/* Üst: Sıra + Rol + Durum */}
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="tnum text-[11px] text-muted-foreground">
+                          #{index + 1}
+                        </span>
+                        {isDelegate && (
+                          <span
+                            className={cn(
+                              "rounded border px-1.5 py-0.5 text-[10px] font-bold",
+                              rawType === "chair"
+                                ? "border-amber-500/30 bg-amber-500/15 text-amber-400"
+                                : rawType === "admin"
+                                  ? "border-emerald-500/30 bg-emerald-500/15 text-emerald-400"
+                                  : "border-blue-500/30 bg-blue-500/15 text-blue-400",
+                            )}
+                          >
+                            {rawType.toUpperCase()}
+                          </span>
+                        )}
+                        <span
+                          className={cn(
+                            "rounded border px-2 py-0.5 text-[10.5px] font-semibold",
+                            STATUS_BADGE[row.status],
+                          )}
+                        >
+                          {row.status === "kabul" && isDelegate
+                            ? `Kabul · ${acceptedLabel}`
+                            : STATUS_SHORT[row.status]}
+                        </span>
+                      </div>
+
+                      <h4 className="mt-1.5 truncate text-[15px] font-bold text-foreground">
+                        {String(row.name ?? row.person ?? "—")}
+                      </h4>
+                      <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11.5px] text-muted-foreground">
+                        <span>
+                          {row.createdAt ? dateOnlyFormat.format(row.createdAt) : "—"}
+                        </span>
+                        <span>•</span>
+                        <span>{String(row.phone ?? "—")}</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Okul & Şehir */}
+                  <div className="flex items-start gap-2 rounded-lg border border-border/60 bg-white/[0.02] px-3 py-2 text-[12px]">
+                    <GraduationCap className="mt-0.5 size-3.5 shrink-0 text-accent" />
+                    <div className="min-w-0">
+                      <div className="truncate font-medium text-foreground" title={schoolName}>
+                        {schoolName}
+                      </div>
+                      <div className="text-[11px] text-muted-foreground">
+                        {String(row.city ?? row.org ?? "")}
+                        {row.grade ? ` • ${row.grade}` : ""}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* DENEYİM KART KUTUSU (Doğrudan görünür) */}
+                  {isDelegate && (
+                    <div className="rounded-lg border border-border/70 bg-white/[0.025] p-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                          <Award className="size-3 text-accent" />
+                          Deneyim
+                        </span>
+                        <span
+                          className={cn(
+                            "rounded border px-2 py-0.5 text-[11px] font-semibold",
+                            getExperienceBadgeStyle(exp),
+                          )}
+                        >
+                          {exp === "0" ? "İlk Deneyim (0)" : `${exp} Konferans`}
+                        </span>
+                      </div>
+                      <p
+                        className="mt-1.5 line-clamp-3 whitespace-pre-wrap text-[12px] leading-relaxed text-foreground/90"
+                        title={pastExp || "Deneyim detayı girilmemiş"}
+                      >
+                        {pastExp || "Deneyim detayı belirtilmemiş."}
+                      </p>
+                    </div>
+                  )}
+
+                  {/* Komite Tercihleri */}
+                  {isDelegate && (
+                    <div className="space-y-1">
+                      <div className="text-[10.5px] font-semibold uppercase tracking-wider text-muted-foreground">
+                        {isRowAdmin ? "Görev Alanı" : "Komite Tercihleri"}
+                      </div>
+                      {isRowAdmin ? (
+                        <span className="inline-block rounded border border-emerald-500/20 bg-emerald-500/10 px-2 py-0.5 text-[11.5px] text-emerald-300">
+                          İdari Ekip (Admin)
+                        </span>
+                      ) : (
+                        <div className="flex flex-wrap gap-1.5">
+                          {choices.map((cId, idx) => {
+                            const isAcceptedToThis =
+                              row.status === "kabul" &&
+                              String(row.assignedCommittee ?? "") === cId;
+                            return (
+                              <span
+                                key={`${row.id}-${cId}-${idx}`}
+                                className={cn(
+                                  "inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium",
+                                  isAcceptedToThis
+                                    ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
+                                    : idx === 0
+                                      ? "border-accent/30 bg-accent/10 text-accent"
+                                      : "border-border bg-white/[0.03] text-muted-foreground",
+                                )}
+                              >
+                                <span className="opacity-70">{idx + 1}.</span>
+                                <span>{committeeName(cId)}</span>
+                                {isAcceptedToThis && <Check className="size-3" />}
+                              </span>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {/* Alt İşlem Çubuğu */}
+                <div
+                  className="mt-4 flex items-center justify-between gap-2 border-t border-border/60 pt-3"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <div className="inline-flex items-center gap-1">
+                    {(["yeni", "kabul", "red"] as const).map((status) => (
+                      <button
+                        key={status}
+                        type="button"
+                        onClick={() => setStatus(row.id, status, row)}
+                        className={cn(
+                          "rounded px-2 py-1 text-[11px] font-medium transition-colors",
+                          row.status === status
+                            ? STATUS_BADGE[status]
+                            : "text-muted-foreground/60 hover:bg-white/5 hover:text-foreground",
+                        )}
+                      >
+                        {status === "kabul" && isDelegate && !isRowAdmin
+                          ? "Komiteye Kabul"
+                          : STATUS_SHORT[status]}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => openDetailModal(row)}
+                      className="inline-flex items-center gap-1 rounded-md border border-border bg-white/5 px-2.5 py-1 text-[11.5px] text-muted-foreground transition-colors hover:border-accent hover:text-accent"
+                    >
+                      İncele
+                      <ChevronRight className="size-3" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        deleteSubmission(
+                          row.id,
+                          String(row.name ?? row.person ?? ""),
+                        )
+                      }
+                      title="Başvuruyu kalıcı olarak sil"
+                      className="inline-flex size-7 items-center justify-center rounded-md border border-border bg-white/5 text-muted-foreground transition-colors hover:border-rose-500 hover:bg-rose-500/10 hover:text-rose-400"
+                    >
+                      <Trash2 className="size-3.5" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      ) : (
+        /* TABLO GÖRÜNÜMÜ */
+        <div className="overflow-hidden rounded-xl border border-border bg-card shadow-sm">
           <div className="overflow-x-auto">
-            <table className="w-full border-collapse text-left" style={{ minWidth: "1250px" }}>
+            <table
+              className="w-full border-collapse text-left"
+              style={{ minWidth: isDelegate ? "1420px" : "980px" }}
+            >
               <thead>
                 <tr className="border-b border-border bg-white/[0.02]">
-                  {/* Sıra No */}
                   <th
                     style={{ width: colWidths.index }}
-                    className="relative px-3 py-3.5 text-center text-[11px] font-semibold uppercase tracking-wider text-muted-foreground select-none"
+                    className="relative select-none px-3 py-3.5 text-center text-[11px] font-semibold uppercase tracking-wider text-muted-foreground"
                   >
                     #
                     <div
@@ -1381,10 +2181,9 @@ export function SubmissionsTable<T extends Row>({
                     />
                   </th>
 
-                  {/* Ad Soyad */}
                   <th
                     style={{ width: colWidths.name }}
-                    className="relative px-4 py-3.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground select-none"
+                    className="relative select-none px-4 py-3.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground"
                   >
                     Ad Soyad
                     <div
@@ -1394,10 +2193,9 @@ export function SubmissionsTable<T extends Row>({
                     />
                   </th>
 
-                  {/* Okul / Şehir */}
                   <th
                     style={{ width: colWidths.school }}
-                    className="relative px-4 py-3.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground select-none"
+                    className="relative select-none px-4 py-3.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground"
                   >
                     Okul / Şehir
                     <div
@@ -1407,13 +2205,52 @@ export function SubmissionsTable<T extends Row>({
                     />
                   </th>
 
-                  {/* 1. Tercih Komite */}
+                  {isDelegate && (
+                    <th
+                      style={{ width: colWidths.experience }}
+                      className="relative select-none px-4 py-3.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground"
+                    >
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSortBy((prev) =>
+                            prev === "exp-desc"
+                              ? "exp-asc"
+                              : prev === "exp-asc"
+                                ? "date-desc"
+                                : "exp-desc",
+                          )
+                        }
+                        title="Deneyime göre sıralamak için tıklayın"
+                        className={cn(
+                          "inline-flex items-center gap-1.5 uppercase tracking-wider transition-colors hover:text-foreground",
+                          (sortBy === "exp-desc" || sortBy === "exp-asc") &&
+                            "text-accent",
+                        )}
+                      >
+                        <span>Deneyim & Ödüller</span>
+                        {sortBy === "exp-desc" ? (
+                          <ArrowDown className="size-3.5" />
+                        ) : sortBy === "exp-asc" ? (
+                          <ArrowUp className="size-3.5" />
+                        ) : (
+                          <ArrowUpDown className="size-3.5 opacity-60" />
+                        )}
+                      </button>
+                      <div
+                        onMouseDown={(e) => startResizing("experience", e)}
+                        title="Sütunu genişletmek için sürükleyin"
+                        className="absolute right-0 top-0 h-full w-2 cursor-col-resize hover:bg-accent/40"
+                      />
+                    </th>
+                  )}
+
                   {isDelegate && (
                     <th
                       style={{ width: colWidths.committee }}
-                      className="relative px-4 py-3.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground select-none"
+                      className="relative select-none px-4 py-3.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground"
                     >
-                      1. Tercih Komite
+                      Komite Tercihleri
                       <div
                         onMouseDown={(e) => startResizing("committee", e)}
                         title="Sütunu genişletmek için sürükleyin"
@@ -1422,10 +2259,9 @@ export function SubmissionsTable<T extends Row>({
                     </th>
                   )}
 
-                  {/* Telefon */}
                   <th
                     style={{ width: colWidths.phone }}
-                    className="relative px-4 py-3.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground select-none"
+                    className="relative select-none px-4 py-3.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground"
                   >
                     Telefon
                     <div
@@ -1435,12 +2271,11 @@ export function SubmissionsTable<T extends Row>({
                     />
                   </th>
 
-                  {/* Durum */}
                   <th
                     style={{ width: colWidths.status }}
-                    className="relative px-4 py-3.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground select-none"
+                    className="relative select-none px-4 py-3.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground"
                   >
-                    Durum
+                    {isDelegate ? "Durum & Komite" : "Durum"}
                     <div
                       onMouseDown={(e) => startResizing("status", e)}
                       title="Sütunu genişletmek için sürükleyin"
@@ -1448,10 +2283,9 @@ export function SubmissionsTable<T extends Row>({
                     />
                   </th>
 
-                  {/* İşlem */}
                   <th
                     style={{ width: colWidths.actions }}
-                    className="px-4 py-3.5 text-right text-[11px] font-semibold uppercase tracking-wider text-muted-foreground select-none"
+                    className="select-none px-4 py-3.5 text-right text-[11px] font-semibold uppercase tracking-wider text-muted-foreground"
                   >
                     İşlem
                   </th>
@@ -1460,25 +2294,27 @@ export function SubmissionsTable<T extends Row>({
 
               <tbody className="divide-y divide-border/60">
                 {filtered.map((row, index) => {
-                  const isRowAdmin =
-                    String(row.applicantType).toLowerCase() === "admin";
-                  const choices = Array.isArray(row.choices)
-                    ? (row.choices as string[])
-                    : [];
-                  const c1 = isRowAdmin
-                    ? "—"
-                    : choices[0] && choices[0] !== "Admin"
-                      ? committeeName(choices[0])
-                      : "—";
-                  const schoolName =
-                    row.school === "Diğer" && row.schoolOther
-                      ? `${row.schoolOther} (Diğer)`
-                      : String(row.school || row.schoolOther || "—");
+                  const rawType = getApplicantType(row);
+                  const isRowAdmin = rawType === "admin";
+                  const choices = getRowChoices(row);
+                  const schoolName = getRowSchool(row);
+                  const exp = String(row.experience ?? "0");
+                  const pastExp = getRowPastExperience(row);
+                  const assignedCom = String(row.assignedCommittee ?? "").trim();
+
+                  // Hangi tercih sırası öncelikli vurgulanacak?
+                  const primaryChoiceIdx =
+                    preferenceFilter === "2"
+                      ? 1
+                      : preferenceFilter === "3"
+                        ? 2
+                        : 0;
+                  const primaryChoice = choices[primaryChoiceIdx];
 
                   return (
                     <tr
-                      key={row.id as string}
-                      onClick={() => setSelectedRow(row)}
+                      key={row.id}
+                      onClick={() => openDetailModal(row)}
                       className="group cursor-pointer transition-colors hover:bg-white/[0.04]"
                     >
                       {/* Sıra No */}
@@ -1495,22 +2331,22 @@ export function SubmissionsTable<T extends Row>({
                           {isDelegate && (
                             <span
                               className={cn(
-                                "rounded px-1.5 py-0.5 text-[10px] font-bold border shrink-0",
-                                String(row.applicantType).toLowerCase() === "chair"
+                                "shrink-0 rounded border px-1.5 py-0.5 text-[10px] font-bold",
+                                rawType === "chair"
                                   ? "border-amber-500/30 bg-amber-500/15 text-amber-400"
-                                  : String(row.applicantType).toLowerCase() === "admin"
+                                  : rawType === "admin"
                                     ? "border-emerald-500/30 bg-emerald-500/15 text-emerald-400"
                                     : "border-blue-500/30 bg-blue-500/15 text-blue-400",
                               )}
                             >
-                              {String(row.applicantType ?? "delege").toUpperCase()}
+                              {rawType.toUpperCase()}
                             </span>
                           )}
-                          <span className="font-semibold text-foreground text-[13.5px] truncate">
+                          <span className="truncate text-[13.5px] font-semibold text-foreground">
                             {String(row.name ?? row.person ?? "—")}
                           </span>
                         </div>
-                        <div className="flex items-center gap-1.5 mt-0.5 text-[11.5px] text-muted-foreground">
+                        <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11.5px] text-muted-foreground">
                           <span>
                             {row.createdAt
                               ? dateOnlyFormat.format(row.createdAt)
@@ -1519,10 +2355,10 @@ export function SubmissionsTable<T extends Row>({
                           {Boolean(row.decisionEmailSent) && (
                             <span
                               className={cn(
-                                "inline-flex items-center gap-1 rounded px-1.5 py-0.2 text-[10px] font-semibold border",
+                                "inline-flex items-center gap-1 rounded border px-1.5 py-0.2 text-[10px] font-semibold",
                                 row.decisionEmailType === "kabul"
                                   ? "border-emerald-500/30 bg-emerald-500/15 text-emerald-400"
-                                  : "border-rose-500/30 bg-rose-500/15 text-rose-400"
+                                  : "border-rose-500/30 bg-rose-500/15 text-rose-400",
                               )}
                               title={
                                 row.decisionEmailType === "kabul"
@@ -1532,8 +2368,8 @@ export function SubmissionsTable<T extends Row>({
                             >
                               <Mail className="size-2.5" />
                               {row.decisionEmailType === "kabul"
-                                ? "Kabul Maili İletildi"
-                                : "Red Maili İletildi"}
+                                ? "Kabul Maili"
+                                : "Red Maili"}
                             </span>
                           )}
                         </div>
@@ -1541,7 +2377,10 @@ export function SubmissionsTable<T extends Row>({
 
                       {/* Okul / Şehir */}
                       <td style={{ width: colWidths.school }} className="px-4 py-3.5">
-                        <div className="truncate text-[13px] text-foreground font-medium" title={schoolName}>
+                        <div
+                          className="truncate text-[13px] font-medium text-foreground"
+                          title={schoolName}
+                        >
                           {schoolName}
                         </div>
                         <div className="text-[11.5px] text-muted-foreground">
@@ -1550,15 +2389,72 @@ export function SubmissionsTable<T extends Row>({
                         </div>
                       </td>
 
-                      {/* 1. Tercih Komite */}
+                      {/* Deneyim & Ödüller (Doğrudan görünür) */}
+                      {isDelegate && (
+                        <td
+                          style={{ width: colWidths.experience }}
+                          className="px-4 py-3.5 align-top"
+                        >
+                          <div className="rounded-lg border border-border/60 bg-white/[0.02] px-2.5 py-1.5">
+                            <span
+                              className={cn(
+                                "inline-flex items-center gap-1 rounded border px-1.5 py-0.2 text-[10.5px] font-semibold",
+                                getExperienceBadgeStyle(exp),
+                              )}
+                            >
+                              <Award className="size-2.5" />
+                              {exp === "0" ? "İlk Deneyim (0)" : `${exp} Konferans`}
+                            </span>
+                            {pastExp && pastExp !== "Yok (İlk deneyimim)" ? (
+                              <p
+                                className="mt-1 line-clamp-2 text-[11.5px] leading-snug text-muted-foreground"
+                                title={pastExp}
+                              >
+                                {pastExp}
+                              </p>
+                            ) : (
+                              <p className="mt-1 text-[11px] text-muted-foreground/60">
+                                {pastExp || "Deneyim kaydı yok"}
+                              </p>
+                            )}
+                          </div>
+                        </td>
+                      )}
+
+                      {/* Komite Tercihleri */}
                       {isDelegate && (
                         <td style={{ width: colWidths.committee }} className="px-4 py-3.5">
-                          {isRowAdmin || c1 === "—" ? (
-                            <span className="text-[12px] text-muted-foreground/60">—</span>
-                          ) : (
-                            <span className="inline-flex max-w-full truncate items-center rounded-md border border-accent/20 bg-accent/10 px-2.5 py-0.5 text-[12px] font-medium text-accent">
-                              {c1}
+                          {isRowAdmin ? (
+                            <span className="text-[12px] text-muted-foreground/70">
+                              Admin (İdari Ekip)
                             </span>
+                          ) : choices.length === 0 ? (
+                            <span className="text-[12px] text-muted-foreground/60">
+                              —
+                            </span>
+                          ) : (
+                            <div className="space-y-1">
+                              {primaryChoice && (
+                                <span className="inline-flex max-w-full items-center gap-1 truncate rounded-md border border-accent/25 bg-accent/10 px-2 py-0.5 text-[11.5px] font-medium text-accent">
+                                  <span className="opacity-75">
+                                    {primaryChoiceIdx + 1}.
+                                  </span>
+                                  <span className="truncate">
+                                    {committeeName(primaryChoice)}
+                                  </span>
+                                </span>
+                              )}
+                              <div
+                                className="truncate text-[11px] text-muted-foreground"
+                                title={choices
+                                  .map((c, idx) => `${idx + 1}. ${committeeName(c)}`)
+                                  .join(" · ")}
+                              >
+                                {choices
+                                  .map((c, idx) => `${idx + 1}. ${committeeName(c)}`)
+                                  .join(" · ")}
+                              </div>
+                            </div>
                           )}
                         </td>
                       )}
@@ -1571,38 +2467,74 @@ export function SubmissionsTable<T extends Row>({
                         {String(row.phone ?? "—")}
                       </td>
 
-                      {/* Durum Değiştirici */}
+                      {/* Durum Değiştirici + Atanan Komite */}
                       <td style={{ width: colWidths.status }} className="px-4 py-3.5">
                         <div
-                          className="inline-flex items-center gap-1"
+                          className="space-y-1.5"
                           onClick={(e) => e.stopPropagation()}
                         >
-                          {(["yeni", "kabul", "red"] as const).map((status) => (
-                            <button
-                              key={status}
-                              type="button"
-                              onClick={() => setStatus(row.id as string, status)}
-                              className={cn(
-                                "rounded px-2 py-0.5 text-[11px] font-medium transition-colors",
-                                row.status === status
-                                  ? STATUS_BADGE[status]
-                                  : "text-muted-foreground/40 hover:text-foreground hover:bg-white/5",
+                          <div className="inline-flex items-center gap-1">
+                            {(["yeni", "kabul", "red"] as const).map((status) => (
+                              <button
+                                key={status}
+                                type="button"
+                                onClick={() => setStatus(row.id, status, row)}
+                                className={cn(
+                                  "rounded px-2 py-0.5 text-[11px] font-medium transition-colors",
+                                  row.status === status
+                                    ? STATUS_BADGE[status]
+                                    : "text-muted-foreground/45 hover:bg-white/5 hover:text-foreground",
+                                )}
+                              >
+                                {STATUS_SHORT[status]}
+                              </button>
+                            ))}
+                          </div>
+
+                          {isDelegate && row.status === "kabul" && (
+                            <div>
+                              {isRowAdmin ? (
+                                <span className="inline-flex items-center gap-1 rounded border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10.5px] font-semibold text-emerald-300">
+                                  <Check className="size-2.5" />
+                                  Admin Ekibi
+                                </span>
+                              ) : assignedCom && assignedCom !== "Admin" ? (
+                                <button
+                                  type="button"
+                                  onClick={() => openAcceptModal(row)}
+                                  title="Kabul edilen komiteyi değiştirmek için tıklayın"
+                                  className="inline-flex max-w-full items-center gap-1 truncate rounded border border-emerald-500/35 bg-emerald-500/15 px-2 py-0.5 text-[10.5px] font-semibold text-emerald-300 transition-colors hover:bg-emerald-500/25"
+                                >
+                                  <Check className="size-2.5 shrink-0" />
+                                  <span className="truncate">
+                                    {committeeName(assignedCom)}
+                                  </span>
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => openAcceptModal(row)}
+                                  className="inline-flex items-center gap-1 rounded border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 text-[10.5px] font-semibold text-amber-300 transition-colors hover:bg-amber-500/25"
+                                >
+                                  Komite seç
+                                </button>
                               )}
-                            >
-                              {STATUS_SHORT[status]}
-                            </button>
-                          ))}
+                            </div>
+                          )}
                         </div>
                       </td>
 
                       {/* İşlem Butonları */}
-                      <td style={{ width: colWidths.actions }} className="px-4 py-3.5 text-right">
+                      <td
+                        style={{ width: colWidths.actions }}
+                        className="px-4 py-3.5 text-right"
+                      >
                         <div className="flex items-center justify-end gap-1.5">
                           <button
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
-                              setSelectedRow(row);
+                              openDetailModal(row);
                             }}
                             className="inline-flex items-center gap-1 rounded-md border border-border bg-white/5 px-2.5 py-1 text-[11.5px] text-muted-foreground transition-colors hover:border-accent hover:text-accent"
                           >
@@ -1614,12 +2546,12 @@ export function SubmissionsTable<T extends Row>({
                             onClick={(e) => {
                               e.stopPropagation();
                               deleteSubmission(
-                                row.id as string,
-                                String(row.name ?? row.person ?? "")
+                                row.id,
+                                String(row.name ?? row.person ?? ""),
                               );
                             }}
                             title="Başvuruyu kalıcı olarak sil"
-                            className="inline-flex size-7 items-center justify-center rounded-md border border-border bg-white/5 text-muted-foreground transition-colors hover:border-rose-500 hover:text-rose-400 hover:bg-rose-500/10"
+                            className="inline-flex size-7 items-center justify-center rounded-md border border-border bg-white/5 text-muted-foreground transition-colors hover:border-rose-500 hover:bg-rose-500/10 hover:text-rose-400"
                           >
                             <Trash2 className="size-3.5" />
                           </button>
@@ -1631,10 +2563,138 @@ export function SubmissionsTable<T extends Row>({
               </tbody>
             </table>
           </div>
-        )}
-      </div>
+        </div>
+      )}
 
-      {/* 4. TOPLU KARAR E-POSTASI MODALI (kabul ve red ayrı ayrı) */}
+      {/* 3B. HIZLI KOMİTE SEÇEREK KABUL ETME MODALI */}
+      {acceptModalRow && (
+        <div
+          className="fixed inset-0 z-[55] flex items-center justify-center bg-black/65 p-4 backdrop-blur-sm animate-in fade-in duration-150"
+          onClick={() => setAcceptModalRow(null)}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl border border-border bg-card p-6 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3 border-b border-border pb-3.5">
+              <div>
+                <h3 className="text-base font-bold text-foreground">
+                  Komite Seçerek Kabul Et
+                </h3>
+                <p className="mt-0.5 text-[12.5px] text-muted-foreground">
+                  <strong className="text-foreground">
+                    {String(acceptModalRow.name ?? acceptModalRow.person ?? "")}
+                  </strong>{" "}
+                  · {getApplicantType(acceptModalRow).toUpperCase()}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAcceptModalRow(null)}
+                className="rounded-lg border border-border p-1.5 text-muted-foreground transition-colors hover:text-foreground"
+              >
+                <X className="size-4" />
+              </button>
+            </div>
+
+            <div className="mt-4 space-y-4">
+              {/* Tercihlerden Hızlı Seçim */}
+              {getRowChoices(acceptModalRow).length > 0 && (
+                <div>
+                  <div className="text-[11.5px] font-semibold uppercase tracking-wider text-muted-foreground">
+                    Adayın Komite Tercihleri
+                  </div>
+                  <div className="mt-2 grid gap-1.5">
+                    {getRowChoices(acceptModalRow).map((cId, idx) => {
+                      const selected = acceptModalCommittee === cId;
+                      return (
+                        <button
+                          key={cId}
+                          type="button"
+                          onClick={() => setAcceptModalCommittee(cId)}
+                          className={cn(
+                            "flex items-center justify-between rounded-lg border px-3 py-2 text-left text-[13px] font-medium transition-colors",
+                            selected
+                              ? "border-emerald-500/60 bg-emerald-500/15 text-emerald-300"
+                              : "border-border bg-white/[0.02] text-foreground hover:border-accent/40 hover:bg-white/[0.05]",
+                          )}
+                        >
+                          <span>
+                            <span className="mr-1.5 text-[11.5px] text-muted-foreground">
+                              {idx + 1}. Tercih:
+                            </span>
+                            {committeeName(cId)}
+                          </span>
+                          {selected && <Check className="size-4 text-emerald-400" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* Tüm Komitelerden Seç */}
+              <div>
+                <label className="text-[11.5px] font-semibold uppercase tracking-wider text-muted-foreground">
+                  Veya Tüm Komitelerden Seçin
+                </label>
+                <select
+                  value={acceptModalCommittee}
+                  onChange={(e) => setAcceptModalCommittee(e.target.value)}
+                  className="mt-1.5 h-10 w-full rounded-lg border border-input bg-white/5 px-3 text-[13px] text-foreground outline-none [color-scheme:dark] focus:border-ring"
+                >
+                  <option value="">— Kabul edilecek komiteyi seçin —</option>
+                  {committees.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="mt-5 flex items-center justify-between gap-2 border-t border-border pt-4">
+              <button
+                type="button"
+                onClick={() => {
+                  const row = acceptModalRow;
+                  setAcceptModalRow(null);
+                  openDetailModal(row);
+                }}
+                className="rounded-lg border border-border px-3 py-2 text-[12.5px] font-medium text-muted-foreground hover:text-foreground"
+              >
+                Detayları Gör
+              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setAcceptModalRow(null)}
+                  className="rounded-lg border border-border px-3 py-2 text-[12.5px] font-medium text-muted-foreground hover:text-foreground"
+                >
+                  Vazgeç
+                </button>
+                <button
+                  type="button"
+                  disabled={!acceptModalCommittee}
+                  onClick={() =>
+                    acceptWithCommittee(acceptModalRow, acceptModalCommittee)
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-2 text-[12.5px] font-semibold text-white transition-colors hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  <CheckCircle2 className="size-3.5" />
+                  <span>
+                    {acceptModalCommittee
+                      ? `${committeeName(acceptModalCommittee)} Kabul Et`
+                      : "Komite Seçin"}
+                  </span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 4. TOPLU KARAR E-POSTASI MODALI */}
       {bulkOpen && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm animate-in fade-in duration-200"
@@ -1670,12 +2730,13 @@ export function SubmissionsTable<T extends Row>({
               )}
             </div>
 
-
             {bulkProgress.total === 0 && (
               <>
                 <div className="mt-4 rounded-lg border border-border bg-white/[0.02] p-3">
                   <div className="flex items-baseline justify-between">
-                    <span className="text-[12.5px] text-muted-foreground">Hedef alıcı</span>
+                    <span className="text-[12.5px] text-muted-foreground">
+                      Hedef alıcı
+                    </span>
                     <span className="tnum text-lg font-bold text-foreground">
                       {bulkTargets.length}
                     </span>
@@ -1688,7 +2749,14 @@ export function SubmissionsTable<T extends Row>({
                           className="truncate text-[12px] text-muted-foreground"
                         >
                           {String(row.name ?? row.person ?? "İsimsiz")} ·{" "}
-                          <span className="text-foreground/80">{String(row.email)}</span>
+                          <span className="text-foreground/80">
+                            {String(row.email)}
+                          </span>
+                          {bulkDecision === "kabul" && (
+                            <span className="ml-1.5 text-emerald-400">
+                              ({getAcceptedCommitteeLabel(row)})
+                            </span>
+                          )}
                         </li>
                       ))}
                     </ul>
@@ -1709,7 +2777,7 @@ export function SubmissionsTable<T extends Row>({
                     Ekrandaki arama ve filtre ne olursa olsun yalnızca bu liste
                     gönderilir. Aynı kişiye ikinci kez mail gitmez.
                     {bulkDecision === "kabul" &&
-                      " Kabul mailinde her adayın kendi komitesi kullanılır."}
+                      " Kabul mailinde her adayın kabul edildiği komite kullanılır."}
                   </p>
                 </div>
 
@@ -1726,8 +2794,8 @@ export function SubmissionsTable<T extends Row>({
                 />
 
                 <p className="mt-3 text-[11.5px] leading-relaxed text-amber-400/90">
-                  Resend ücretsiz planda günde 100 mail: kota dolduğunda gönderim otomatik
-                  durur, gitmeyenler gönderilmedi olarak kalır.
+                  Resend ücretsiz planda günde 100 mail: kota dolduğunda gönderim
+                  otomatik durur, gitmeyenler gönderilmedi olarak kalır.
                 </p>
 
                 <label className="mt-3 flex items-start gap-2 text-[12px] leading-relaxed text-muted-foreground">
@@ -1738,7 +2806,9 @@ export function SubmissionsTable<T extends Row>({
                     disabled={bulkRunning || bulkTargets.length === 0}
                     className={cn(
                       "mt-0.5 size-3.5",
-                      bulkDecision === "kabul" ? "accent-emerald-500" : "accent-rose-500"
+                      bulkDecision === "kabul"
+                        ? "accent-emerald-500"
+                        : "accent-rose-500",
                     )}
                   />
                   Listeyi kontrol ettim; yalnızca yukarıdaki adaylara{" "}
@@ -1773,7 +2843,7 @@ export function SubmissionsTable<T extends Row>({
                     className="h-full rounded-full bg-accent transition-all"
                     style={{
                       width: `${Math.round(
-                        (bulkProgress.done / Math.max(bulkProgress.total, 1)) * 100
+                        (bulkProgress.done / Math.max(bulkProgress.total, 1)) * 100,
                       )}%`,
                     }}
                   />
@@ -1815,20 +2885,20 @@ export function SubmissionsTable<T extends Row>({
         </div>
       )}
 
-      {/* 4. DETAY YAN PANELİ / MODAL */}
+      {/* 5. DETAY MODALI */}
       {selectedRow && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm animate-in fade-in duration-200"
           onClick={() => setSelectedRow(null)}
         >
           <div
-            className="relative flex max-h-[90vh] w-full max-w-2xl flex-col rounded-2xl border border-border bg-card p-6 shadow-2xl overflow-y-auto sm:p-8"
+            className="relative flex max-h-[90vh] w-full max-w-2xl flex-col overflow-y-auto rounded-2xl border border-border bg-card p-6 shadow-2xl sm:p-8"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Modal Üst Başlık */}
             <div className="flex items-start justify-between border-b border-border pb-4">
               <div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <span
                     className={cn(
                       "rounded-md border px-2.5 py-0.5 text-[11.5px] font-semibold",
@@ -1837,6 +2907,11 @@ export function SubmissionsTable<T extends Row>({
                   >
                     {STATUS_LABELS[selectedRow.status]}
                   </span>
+                  {isDelegate && selectedRow.status === "kabul" && (
+                    <span className="rounded-md border border-emerald-500/35 bg-emerald-500/15 px-2.5 py-0.5 text-[11.5px] font-semibold text-emerald-300">
+                      Komite: {getAcceptedCommitteeLabel(selectedRow)}
+                    </span>
+                  )}
                   <span className="text-[12px] text-muted-foreground">
                     {selectedRow.createdAt
                       ? dateFormat.format(selectedRow.createdAt)
@@ -1857,69 +2932,210 @@ export function SubmissionsTable<T extends Row>({
               </button>
             </div>
 
-            {/* Hızlı Karar Butonları */}
-            <div className="mt-4 flex flex-wrap items-center gap-2 rounded-lg border border-border bg-white/[0.02] p-3">
-              <span className="text-[12px] font-medium text-muted-foreground">
-                Karar Ver:
-              </span>
-              <button
-                type="button"
-                onClick={() => setStatus(selectedRow.id, "kabul")}
-                className={cn(
-                  "inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-[12px] font-semibold transition-colors",
-                  selectedRow.status === "kabul"
-                    ? "bg-emerald-600 text-white"
-                    : "border border-emerald-500/30 text-emerald-400 hover:bg-emerald-500/10",
+            {/* Karar Paneli: Delege/Chair için Komite Seçerek Kabul Etme */}
+            {isDelegate && getApplicantType(selectedRow) !== "admin" ? (
+              <div className="mt-4 space-y-3 rounded-xl border border-border bg-white/[0.02] p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[12px] font-semibold uppercase tracking-wider text-muted-foreground">
+                    Komite Seçerek Karar Ver
+                  </span>
+                  {selectedRow.status === "kabul" && Boolean(selectedRow.assignedCommittee) && (
+                    <span className="text-[12px] font-medium text-emerald-400">
+                      Seçili Komite:{" "}
+                      <strong>
+                        {committeeName(String(selectedRow.assignedCommittee))}
+                      </strong>
+                    </span>
+                  )}
+                </div>
+
+                {/* Adayın 1/2/3. Tercihlerinden Hızlı Seçim */}
+                {getRowChoices(selectedRow).length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {getRowChoices(selectedRow).map((cId, idx) => {
+                      const isPicked = decisionCommittee === cId;
+                      return (
+                        <button
+                          key={`pick-${cId}`}
+                          type="button"
+                          onClick={() => setDecisionCommittee(cId)}
+                          className={cn(
+                            "inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[12px] font-medium transition-colors",
+                            isPicked
+                              ? "border-emerald-500/60 bg-emerald-500/15 text-emerald-300"
+                              : "border-border bg-card text-foreground hover:border-accent/50 hover:bg-white/[0.04]",
+                          )}
+                        >
+                          <span className="text-[11px] text-muted-foreground">
+                            {idx + 1}. Tercih:
+                          </span>
+                          <span>{committeeName(cId)}</span>
+                          {isPicked && <Check className="size-3.5 text-emerald-400" />}
+                        </button>
+                      );
+                    })}
+                  </div>
                 )}
-              >
-                <CheckCircle2 className="size-3.5" />
-                Kabul Et
-              </button>
 
-              <button
-                type="button"
-                onClick={() => setStatus(selectedRow.id, "red")}
-                className={cn(
-                  "inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-[12px] font-semibold transition-colors",
-                  selectedRow.status === "red"
-                    ? "bg-rose-600 text-white"
-                    : "border border-rose-500/30 text-rose-400 hover:bg-rose-500/10",
-                )}
-              >
-                <XCircle className="size-3.5" />
-                Reddet
-              </button>
+                {/* Komite Dropdown + Kabul/Red/Bekleme/Sil */}
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    value={decisionCommittee}
+                    onChange={(e) => setDecisionCommittee(e.target.value)}
+                    aria-label="Kabul edilecek komite"
+                    className="h-9 min-w-[210px] flex-1 rounded-lg border border-input bg-white/5 px-3 text-[12.5px] text-foreground outline-none [color-scheme:dark] focus:border-ring"
+                  >
+                    <option value="">— Kabul edilecek komiteyi seçin —</option>
+                    {getRowChoices(selectedRow).map((cId, idx) => (
+                      <option key={`opt-pref-${cId}`} value={cId}>
+                        {idx + 1}. Tercihi: {committeeName(cId)}
+                      </option>
+                    ))}
+                    {getRowChoices(selectedRow).length > 0 && (
+                      <option disabled>────────── Tüm Komiteler ──────────</option>
+                    )}
+                    {committees.map((c) => (
+                      <option key={`opt-all-${c.id}`} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
 
-              <button
-                type="button"
-                onClick={() => setStatus(selectedRow.id, "yeni")}
-                className={cn(
-                  "inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-[12px] font-medium transition-colors",
-                  selectedRow.status === "yeni"
-                    ? "bg-amber-500/20 text-amber-300"
-                    : "border border-border text-muted-foreground hover:bg-white/5",
-                )}
-              >
-                <Clock className="size-3.5" />
-                Beklemeye Al
-              </button>
+                  <button
+                    type="button"
+                    disabled={!decisionCommittee}
+                    onClick={() =>
+                      acceptWithCommittee(selectedRow, decisionCommittee)
+                    }
+                    className={cn(
+                      "inline-flex h-9 items-center gap-1.5 rounded-lg px-3.5 text-[12.5px] font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-40",
+                      selectedRow.status === "kabul" &&
+                        selectedRow.assignedCommittee === decisionCommittee
+                        ? "bg-emerald-600 text-white"
+                        : "bg-emerald-600 text-white hover:bg-emerald-500",
+                    )}
+                  >
+                    <CheckCircle2 className="size-3.5" />
+                    <span>
+                      {decisionCommittee
+                        ? selectedRow.status === "kabul" &&
+                          selectedRow.assignedCommittee === decisionCommittee
+                          ? `Kabul Edildi (${committeeName(decisionCommittee)})`
+                          : `${committeeName(decisionCommittee)} Komitesine Kabul Et`
+                        : "Önce Komite Seçin"}
+                    </span>
+                  </button>
+                </div>
 
-              <button
-                type="button"
-                onClick={() =>
-                  deleteSubmission(
-                    selectedRow.id,
-                    String(selectedRow.name ?? selectedRow.person ?? "")
-                  )
-                }
-                className="inline-flex items-center gap-1.5 rounded-md border border-rose-500/30 px-3 py-1.5 text-[12px] font-semibold text-rose-400 hover:bg-rose-500/10 sm:ml-auto"
-              >
-                <Trash2 className="size-3.5" />
-                Başvuruyu Sil
-              </button>
-            </div>
+                <div className="flex flex-wrap items-center gap-2 border-t border-border/60 pt-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setStatus(selectedRow.id, "red", selectedRow)}
+                    className={cn(
+                      "inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-[12px] font-semibold transition-colors",
+                      selectedRow.status === "red"
+                        ? "bg-rose-600 text-white"
+                        : "border border-rose-500/30 text-rose-400 hover:bg-rose-500/10",
+                    )}
+                  >
+                    <XCircle className="size-3.5" />
+                    Reddet
+                  </button>
 
-            {/* E-posta Bildirim Çubuğu / Kontrol Kartı */}
+                  <button
+                    type="button"
+                    onClick={() => setStatus(selectedRow.id, "yeni", selectedRow)}
+                    className={cn(
+                      "inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-[12px] font-medium transition-colors",
+                      selectedRow.status === "yeni"
+                        ? "bg-amber-500/20 text-amber-300"
+                        : "border border-border text-muted-foreground hover:bg-white/5",
+                    )}
+                  >
+                    <Clock className="size-3.5" />
+                    Beklemeye Al
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      deleteSubmission(
+                        selectedRow.id,
+                        String(selectedRow.name ?? selectedRow.person ?? ""),
+                      )
+                    }
+                    className="inline-flex items-center gap-1.5 rounded-md border border-rose-500/30 px-3 py-1.5 text-[12px] font-semibold text-rose-400 hover:bg-rose-500/10 sm:ml-auto"
+                  >
+                    <Trash2 className="size-3.5" />
+                    Başvuruyu Sil
+                  </button>
+                </div>
+              </div>
+            ) : (
+              /* Admin başvurusu veya Sponsorluk için doğrudan karar butonları */
+              <div className="mt-4 flex flex-wrap items-center gap-2 rounded-lg border border-border bg-white/[0.02] p-3">
+                <span className="text-[12px] font-medium text-muted-foreground">
+                  Karar Ver:
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setStatus(selectedRow.id, "kabul", selectedRow)}
+                  className={cn(
+                    "inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-[12px] font-semibold transition-colors",
+                    selectedRow.status === "kabul"
+                      ? "bg-emerald-600 text-white"
+                      : "border border-emerald-500/30 text-emerald-400 hover:bg-emerald-500/10",
+                  )}
+                >
+                  <CheckCircle2 className="size-3.5" />
+                  {isDelegate ? "Admin Olarak Kabul Et" : "Kabul Et"}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setStatus(selectedRow.id, "red", selectedRow)}
+                  className={cn(
+                    "inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-[12px] font-semibold transition-colors",
+                    selectedRow.status === "red"
+                      ? "bg-rose-600 text-white"
+                      : "border border-rose-500/30 text-rose-400 hover:bg-rose-500/10",
+                  )}
+                >
+                  <XCircle className="size-3.5" />
+                  Reddet
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setStatus(selectedRow.id, "yeni", selectedRow)}
+                  className={cn(
+                    "inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-[12px] font-medium transition-colors",
+                    selectedRow.status === "yeni"
+                      ? "bg-amber-500/20 text-amber-300"
+                      : "border border-border text-muted-foreground hover:bg-white/5",
+                  )}
+                >
+                  <Clock className="size-3.5" />
+                  Beklemeye Al
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    deleteSubmission(
+                      selectedRow.id,
+                      String(selectedRow.name ?? selectedRow.person ?? ""),
+                    )
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-md border border-rose-500/30 px-3 py-1.5 text-[12px] font-semibold text-rose-400 hover:bg-rose-500/10 sm:ml-auto"
+                >
+                  <Trash2 className="size-3.5" />
+                  Başvuruyu Sil
+                </button>
+              </div>
+            )}
+
+            {/* E-posta Bildirim Çubuğu */}
             {isDelegate && Boolean(selectedRow.email) && (
               <div className="mt-3.5 rounded-xl border border-border bg-white/[0.02] p-3.5 sm:p-4">
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -1932,10 +3148,17 @@ export function SubmissionsTable<T extends Row>({
                     </div>
                     <p className="mt-1 text-[12px] text-muted-foreground">
                       {selectedRow.decisionEmailSent ? (
-                        <span className="text-emerald-400 font-medium">
-                          ✓ {selectedRow.decisionEmailType === "kabul" ? "Kabul" : "Red"} e-postası daha önce iletildi.
+                        <span className="font-medium text-emerald-400">
+                          ✓{" "}
+                          {selectedRow.decisionEmailType === "kabul"
+                            ? "Kabul"
+                            : "Red"}{" "}
+                          e-postası daha önce iletildi.
                           {Boolean(selectedRow.assignedCommittee) &&
-                            ` (Atanan Komite: ${committeeName(String(selectedRow.assignedCommittee))})`}
+                            selectedRow.assignedCommittee !== "Admin" &&
+                            ` (Atanan Komite: ${committeeName(
+                              String(selectedRow.assignedCommittee),
+                            )})`}
                         </span>
                       ) : (
                         "Yanlışlıkla gönderimi önlemek için durum değiştirilse bile e-posta onaysız gitmez. Göndermek için sağdaki butonları kullanın."
@@ -1943,11 +3166,11 @@ export function SubmissionsTable<T extends Row>({
                     </p>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <div className="flex shrink-0 flex-wrap items-center gap-2">
                     <button
                       type="button"
                       onClick={() => openEmailModal("kabul")}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-[12px] font-semibold text-emerald-400 hover:bg-emerald-500/20 transition-colors"
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-[12px] font-semibold text-emerald-400 transition-colors hover:bg-emerald-500/20"
                     >
                       <CheckCircle2 className="size-3.5" />
                       Kabul E-postası...
@@ -1955,7 +3178,7 @@ export function SubmissionsTable<T extends Row>({
                     <button
                       type="button"
                       onClick={() => openEmailModal("red")}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-1.5 text-[12px] font-semibold text-rose-400 hover:bg-rose-500/20 transition-colors"
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-1.5 text-[12px] font-semibold text-rose-400 transition-colors hover:bg-rose-500/20"
                     >
                       <XCircle className="size-3.5" />
                       Red E-postası...
@@ -1967,9 +3190,7 @@ export function SubmissionsTable<T extends Row>({
 
             {/* Detay Bilgileri Izgarası */}
             <div className="mt-6 space-y-5 text-[13.5px]">
-              {/* İletişim Butonları */}
               <div className="grid gap-3 sm:grid-cols-2">
-                {/* Telefon & WhatsApp */}
                 <div className="rounded-xl border border-border bg-white/[0.02] p-3.5">
                   <div className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
                     Telefon & İletişim
@@ -1999,7 +3220,6 @@ export function SubmissionsTable<T extends Row>({
                   )}
                 </div>
 
-                {/* E-posta */}
                 <div className="rounded-xl border border-border bg-white/[0.02] p-3.5">
                   <div className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
                     E-posta Adresi
@@ -2021,7 +3241,6 @@ export function SubmissionsTable<T extends Row>({
                 </div>
               </div>
 
-              {/* Okul ve Eğitim Bilgisi */}
               <div className="rounded-xl border border-border bg-white/[0.02] p-4">
                 <div className="grid gap-3 sm:grid-cols-3">
                   <div>
@@ -2029,9 +3248,7 @@ export function SubmissionsTable<T extends Row>({
                       Okul
                     </span>
                     <p className="mt-1 font-medium text-foreground">
-                      {selectedRow.school === "Diğer" && selectedRow.schoolOther
-                        ? `${selectedRow.schoolOther} (Diğer)`
-                        : String(selectedRow.school || selectedRow.schoolOther || "—")}
+                      {getRowSchool(selectedRow)}
                     </p>
                   </div>
                   <div>
@@ -2064,41 +3281,58 @@ export function SubmissionsTable<T extends Row>({
                 )}
               </div>
 
-              {/* Komite Tercihleri ve Deneyim */}
               {isDelegate && (
                 <div className="rounded-xl border border-border bg-white/[0.02] p-4">
                   <div className="text-[11px] uppercase tracking-wider text-muted-foreground">
-                    {String(selectedRow.applicantType).toLowerCase() === "admin"
+                    {getApplicantType(selectedRow) === "admin"
                       ? "Görev Alanı & Deneyim"
-                      : String(selectedRow.applicantType).toLowerCase() === "chair"
+                      : getApplicantType(selectedRow) === "chair"
                         ? "Yönetmek İstediği Komiteler & Deneyim"
                         : "Komite Tercihleri & Deneyim"}
                   </div>
 
-                  {String(selectedRow.applicantType).toLowerCase() === "admin" ? (
+                  {getApplicantType(selectedRow) === "admin" ? (
                     <div className="mt-3 rounded-lg border border-emerald-500/20 bg-emerald-500/5 p-3 text-[13px] font-medium text-emerald-300">
                       İdari Ekip (Admin) — Çalıştay oturum düzeni ve salon akışında görev alır (Komite seçimi bulunmamaktadır).
                     </div>
                   ) : (
-                    Array.isArray(selectedRow.choices) && (
-                      <div className="mt-3 grid gap-2 sm:grid-cols-3">
-                        {(selectedRow.choices as string[])
-                          .filter((cId) => cId && cId !== "Admin")
-                          .map((cId, idx) => (
-                            <div
-                              key={cId}
-                              className="rounded-lg border border-border bg-card p-2.5"
-                            >
+                    <div className="mt-3 grid gap-2 sm:grid-cols-3">
+                      {getRowChoices(selectedRow).map((cId, idx) => {
+                        const isAcceptedHere =
+                          selectedRow.status === "kabul" &&
+                          String(selectedRow.assignedCommittee ?? "") === cId;
+                        return (
+                          <div
+                            key={cId}
+                            className={cn(
+                              "rounded-lg border p-2.5",
+                              isAcceptedHere
+                                ? "border-emerald-500/50 bg-emerald-500/10"
+                                : "border-border bg-card",
+                            )}
+                          >
+                            <div className="flex items-center justify-between">
                               <span className="text-[11px] text-muted-foreground">
                                 {idx + 1}. Tercih
                               </span>
-                              <div className="font-semibold text-accent">
-                                {committeeName(cId)}
-                              </div>
+                              {isAcceptedHere && (
+                                <span className="text-[10px] font-bold text-emerald-400">
+                                  KABUL
+                                </span>
+                              )}
                             </div>
-                          ))}
-                      </div>
-                    )
+                            <div
+                              className={cn(
+                                "font-semibold",
+                                isAcceptedHere ? "text-emerald-300" : "text-accent",
+                              )}
+                            >
+                              {committeeName(cId)}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
                   )}
 
                   <div className="mt-3 flex flex-wrap items-center gap-x-6 gap-y-2 text-[12.5px] text-muted-foreground">
@@ -2110,25 +3344,19 @@ export function SubmissionsTable<T extends Row>({
                     </div>
                   </div>
 
-                  {Boolean(
-                    selectedRow.pastConferencesAndAwards || selectedRow.awards,
-                  ) && (
+                  {Boolean(getRowPastExperience(selectedRow)) && (
                     <div className="mt-3 rounded-lg border border-accent/25 bg-accent/5 p-3">
                       <div className="text-[11px] font-semibold uppercase tracking-wider text-accent">
                         Daha Önce Katıldığı Çalıştay / MUN İsimleri ve Aldığı Ödüller:
                       </div>
                       <p className="mt-1.5 whitespace-pre-wrap text-[13px] font-medium leading-relaxed text-foreground">
-                        {String(
-                          selectedRow.pastConferencesAndAwards ||
-                            selectedRow.awards,
-                        )}
+                        {getRowPastExperience(selectedRow)}
                       </p>
                     </div>
                   )}
                 </div>
               )}
 
-              {/* Motivasyon Metni */}
               {Boolean(selectedRow.motivation) && (
                 <div className="rounded-xl border border-border bg-white/[0.02] p-4">
                   <div className="text-[11px] uppercase tracking-wider text-muted-foreground">
@@ -2144,7 +3372,7 @@ export function SubmissionsTable<T extends Row>({
         </div>
       )}
 
-      {/* 5. ONAYLI E-POSTA GÖNDERME PENCERESİ */}
+      {/* 6. ONAYLI E-POSTA GÖNDERME PENCERESİ */}
       {emailModalOpen && selectedRow && (
         <div
           className="fixed inset-0 z-[60] flex items-center justify-center bg-black/75 p-4 backdrop-blur-md animate-in fade-in duration-200"
@@ -2154,7 +3382,6 @@ export function SubmissionsTable<T extends Row>({
             className="relative flex w-full max-w-lg flex-col rounded-2xl border border-border bg-card p-6 shadow-2xl animate-in zoom-in-95 duration-200"
             onClick={(e) => e.stopPropagation()}
           >
-            {/* Modal Başlığı */}
             <div className="flex items-start justify-between border-b border-border pb-4">
               <div className="flex items-center gap-2.5">
                 <span
@@ -2162,7 +3389,7 @@ export function SubmissionsTable<T extends Row>({
                     "grid size-8 place-items-center rounded-lg border",
                     emailDecisionType === "kabul"
                       ? "border-emerald-500/30 bg-emerald-500/15 text-emerald-400"
-                      : "border-rose-500/30 bg-rose-500/15 text-rose-400"
+                      : "border-rose-500/30 bg-rose-500/15 text-rose-400",
                   )}
                 >
                   <Mail className="size-4" />
@@ -2174,7 +3401,10 @@ export function SubmissionsTable<T extends Row>({
                       : "Red / Bilgilendirme E-postası Gönderimi"}
                   </h3>
                   <p className="text-[12px] text-muted-foreground">
-                    Alıcı: <strong className="text-foreground">{String(selectedRow.email)}</strong>
+                    Alıcı:{" "}
+                    <strong className="text-foreground">
+                      {String(selectedRow.email)}
+                    </strong>
                   </p>
                 </div>
               </div>
@@ -2189,15 +3419,13 @@ export function SubmissionsTable<T extends Row>({
               </button>
             </div>
 
-            {/* Form Alanları */}
             <div className="mt-4 space-y-4 text-[13px]">
-              {/* Bilgilendirme Kutusu */}
               <div
                 className={cn(
                   "rounded-lg border p-3 text-[12.5px] leading-relaxed",
                   emailDecisionType === "kabul"
                     ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
-                    : "border-rose-500/30 bg-rose-500/10 text-rose-300"
+                    : "border-rose-500/30 bg-rose-500/10 text-rose-300",
                 )}
               >
                 {emailDecisionType === "kabul"
@@ -2205,31 +3433,26 @@ export function SubmissionsTable<T extends Row>({
                   : `Sayın ${String(selectedRow.name || "")} adlı adaya nazik bir ret ve teşekkür mektubu iletilecektir.`}
               </div>
 
-              {/* Atanan Komite Seçimi (Yalnızca Kabul ve Delege/Chair ise) */}
               {emailDecisionType === "kabul" &&
-                String(selectedRow.applicantType).toLowerCase() !== "admin" && (
+                getApplicantType(selectedRow) !== "admin" && (
                   <div>
                     <label className="text-[12.5px] font-semibold text-foreground">
                       Atanan Komite:
                     </label>
                     <p className="text-[11.5px] text-muted-foreground">
-                      Adayın kabul edildiği komiteyi belirleyiniz (Kabul mektubunda vurgulanır).
+                      Adayın kabul edildiği komiteyi belirleyiniz (Kabul mektubunda
+                      vurgulanır).
                     </p>
                     <select
                       value={emailAssignedCommittee}
                       onChange={(e) => setEmailAssignedCommittee(e.target.value)}
                       className="mt-1.5 h-10 w-full rounded-lg border border-input bg-white/5 px-3 text-[13px] text-foreground outline-none [color-scheme:dark] focus:border-ring"
                     >
-                      {/* Adayın Öncelikli Tercihleri */}
-                      {Array.isArray(selectedRow.choices) &&
-                        (selectedRow.choices as string[])
-                          .filter((cId) => cId && cId !== "Admin")
-                          .map((cId: string, idx: number) => (
-                            <option key={`pref-${cId}`} value={cId}>
-                              {idx + 1}. Tercihi: {committeeName(cId)}
-                            </option>
-                          ))}
-                      {/* Tüm Komiteler */}
+                      {getRowChoices(selectedRow).map((cId: string, idx: number) => (
+                        <option key={`pref-${cId}`} value={cId}>
+                          {idx + 1}. Tercihi: {committeeName(cId)}
+                        </option>
+                      ))}
                       <option disabled>────────── Diğer Komiteler ──────────</option>
                       {committees.map((c) => (
                         <option key={c.id} value={c.id}>
@@ -2240,10 +3463,13 @@ export function SubmissionsTable<T extends Row>({
                   </div>
                 )}
 
-              {/* Özel Not (Opsiyonel) */}
               <div>
                 <label className="text-[12.5px] font-semibold text-foreground">
-                  Adaya Özel Ek Not <span className="text-muted-foreground font-normal">(Opsiyonel)</span>:
+                  Adaya Özel Ek Not{" "}
+                  <span className="font-normal text-muted-foreground">
+                    (Opsiyonel)
+                  </span>
+                  :
                 </label>
                 <textarea
                   rows={3}
@@ -2255,7 +3481,6 @@ export function SubmissionsTable<T extends Row>({
               </div>
             </div>
 
-            {/* Butonlar */}
             <div className="mt-6 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-4">
               <button
                 type="button"
@@ -2267,19 +3492,17 @@ export function SubmissionsTable<T extends Row>({
               </button>
 
               <div className="flex flex-wrap items-center gap-2">
-                {/* 1. Yöntem: Gmail Web Üzerinden Tek Tıkla Hazır Taslak (Garantili & Spamsız) */}
                 <button
                   type="button"
                   disabled={emailSending}
                   onClick={openInGmail}
                   title="Gmail web sayfasında hazır taslak olarak açar ve adayı işaretler"
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-500/10 px-3.5 py-2 text-[12.5px] font-semibold text-sky-400 hover:bg-sky-500/20 transition-all"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-500/10 px-3.5 py-2 text-[12.5px] font-semibold text-sky-400 transition-all hover:bg-sky-500/20"
                 >
                   <ExternalLink className="size-3.5" />
                   <span>Gmail ile Aç ve Gönder</span>
                 </button>
 
-                {/* 2. Yöntem: Arka Planda Otomatik Gönderim */}
                 <button
                   type="button"
                   disabled={emailSending}
@@ -2288,14 +3511,12 @@ export function SubmissionsTable<T extends Row>({
                     "inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-[12.5px] font-semibold text-white transition-all disabled:opacity-50",
                     emailDecisionType === "kabul"
                       ? "bg-emerald-600 hover:bg-emerald-500"
-                      : "bg-rose-600 hover:bg-rose-500"
+                      : "bg-rose-600 hover:bg-rose-500",
                   )}
                 >
                   <Send className="size-3.5" />
                   <span>
-                    {emailSending
-                      ? "Gönderiliyor..."
-                      : "Otomatik Gönder"}
+                    {emailSending ? "Gönderiliyor..." : "Otomatik Gönder"}
                   </span>
                 </button>
               </div>

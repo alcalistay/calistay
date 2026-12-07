@@ -78,6 +78,17 @@ const delegateColumns: Column<AnyRow & { id: string }>[] = [
   { key: "email", label: "E-posta", value: (r) => String(r.email ?? ""), detailOnly: true },
   { key: "grade", label: "Sınıf", value: (r) => String(r.grade ?? "—"), detailOnly: true },
   {
+    key: "assignedCommittee",
+    label: "Kabul Edilen Komite",
+    value: (r) => {
+      if (r.status !== "kabul") return "—";
+      const type = String(r.applicantType ?? "delege").toLowerCase();
+      if (type === "admin") return "Admin Ekibi";
+      return r.assignedCommittee ? committeeName(String(r.assignedCommittee)) : "Seçilmemiş";
+    },
+    detailOnly: true,
+  },
+  {
     key: "experience",
     label: "Geçmiş Deneyim Sayısı",
     value: (r) => {
@@ -235,7 +246,16 @@ export default function AdminPage() {
             <SubmissionsTable
               path={paths.applications}
               columns={delegateColumns}
-              searchKeys={["name", "email", "phone", "school", "city"]}
+              searchKeys={[
+                "name",
+                "email",
+                "phone",
+                "school",
+                "schoolOther",
+                "city",
+                "pastConferencesAndAwards",
+                "awards",
+              ]}
               emptyLabel="Henüz kayıtlı bir delege başvurusu bulunmuyor."
               csvName="alcal27-delege-basvurulari"
               isDelegate={true}
