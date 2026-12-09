@@ -42,6 +42,7 @@ import * as XLSX from "xlsx";
 import { firebaseEnabled, getDb } from "@/lib/firebase";
 import { toDate, type ApplicationStatus } from "@/lib/submissions";
 import { committees } from "@/constants/committees";
+import { isAtaturkLisesi, resolveSchoolName } from "@/lib/school";
 import { cn } from "@/lib/utils";
 
 export type Column<T> = {
@@ -261,6 +262,8 @@ export function SubmissionsTable<T extends Row>({
   const [bulkNote, setBulkNote] = useState("");
   const [bulkRunning, setBulkRunning] = useState(false);
   const [bulkConfirmed, setBulkConfirmed] = useState(false);
+  /** Yalnızca Atatürk Lisesi öğrencilerine gönderim: ücret elden verilir. */
+  const [bulkOnlyAtaturk, setBulkOnlyAtaturk] = useState(false);
   const [bulkProgress, setBulkProgress] = useState({
     total: 0,
     done: 0,
@@ -296,6 +299,7 @@ export function SubmissionsTable<T extends Row>({
     setBulkDecision(decision);
     setBulkNote("");
     setBulkConfirmed(false);
+    setBulkOnlyAtaturk(false);
     setBulkProgress({ total: 0, done: 0, sent: 0, failed: 0 });
   }
 
@@ -329,7 +333,10 @@ export function SubmissionsTable<T extends Row>({
           name,
           email,
           applicantType: String(selectedRow.applicantType || "delege"),
-          school: String(selectedRow.school || ""),
+          school: resolveSchoolName(
+            String(selectedRow.school || ""),
+            String(selectedRow.schoolOther || ""),
+          ),
           decision: emailDecisionType,
           assignedCommittee:
             emailDecisionType === "kabul" ? emailAssignedCommittee : undefined,
@@ -436,7 +443,10 @@ export function SubmissionsTable<T extends Row>({
             name,
             email,
             applicantType: String(row.applicantType || "delege"),
-            school: String(row.school || ""),
+            school: resolveSchoolName(
+              String(row.school || ""),
+              String(row.schoolOther || ""),
+            ),
             decision,
             assignedCommittee: committee,
             customNote: bulkNote.trim(),
@@ -805,7 +815,18 @@ export function SubmissionsTable<T extends Row>({
     [rows],
   );
 
-  const bulkTargets = bulkDecision ? bulkQueue[bulkDecision] : [];
+  const bulkQueueForDecision = bulkDecision ? bulkQueue[bulkDecision] : [];
+  const bulkTargets =
+    bulkDecision === "kabul" && bulkOnlyAtaturk
+      ? bulkQueueForDecision.filter((row) =>
+          isAtaturkLisesi(
+            resolveSchoolName(
+              String(row.school ?? ""),
+              String(row.schoolOther ?? ""),
+            ),
+          ),
+        )
+      : bulkQueueForDecision;
 
   // İstatistikler
   const counts = useMemo(
@@ -2775,6 +2796,29 @@ export function SubmissionsTable<T extends Row>({
                       " Kabul mailinde her adayın kabul edildiği komite kullanılır."}
                   </p>
                 </div>
+
+                {bulkDecision === "kabul" && (
+                  <label className="mt-3 flex items-start gap-2 rounded-lg border border-border bg-white/[0.02] p-3 text-[12px] leading-relaxed text-muted-foreground">
+                    <input
+                      type="checkbox"
+                      checked={bulkOnlyAtaturk}
+                      onChange={(e) => {
+                        setBulkOnlyAtaturk(e.target.checked);
+                        setBulkConfirmed(false);
+                      }}
+                      disabled={bulkRunning}
+                      className="mt-0.5 size-3.5 accent-amber-500"
+                    />
+                    <span>
+                      <span className="font-medium text-foreground">
+                        Yalnızca Atatürk Lisesi
+                      </span>
+                      <br />
+                      Bu grupta ücret Ceylin İmdat&apos;a elden verilir, IBAN
+                      gönderilmez.
+                    </span>
+                  </label>
+                )}
 
                 <label className="mt-3 block text-[12px] font-medium text-muted-foreground">
                   Ortak not (isteğe bağlı)

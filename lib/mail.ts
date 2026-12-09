@@ -1,5 +1,6 @@
 import { event } from "@/constants/event";
 import { committees } from "@/constants/committees";
+import { isAtaturkLisesi } from "@/lib/school";
 
 /**
  * Gönderim Resend REST API üzerinden yapılır.
@@ -118,24 +119,6 @@ const theme = {
 
 const FONT_STACK =
   "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif";
-
-/**
- * Okul adını karşılaştırma için sadeleştirir: küçük harf, tek boşluk, noktalama yok.
- * "Atatürk Mesleki ve Teknik Anadolu Lisesi" bu eşleşmeye girmez.
- */
-function normalizeSchool(value: string): string {
-  return value
-    .toLocaleLowerCase("tr")
-    .replace(/[.,]/g, "")
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
-/** Yalnızca tam adı "Atatürk Lisesi" olan öğrenciler için true döner. */
-export function isAtaturkLisesi(school?: string): boolean {
-  if (!school) return false;
-  return normalizeSchool(school) === normalizeSchool("Atatürk Lisesi");
-}
 
 /** Rolün kısa adı: konu satırı ve başlıkta kullanılır. */
 export function roleShortName(applicantType: string): "Delege" | "Chair" | "Admin" {
