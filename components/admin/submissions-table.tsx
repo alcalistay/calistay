@@ -262,6 +262,10 @@ export function SubmissionsTable<T extends Row>({
   // Toplu Karar E-postası: kabul ve red ayrı düğmelerden, ayrı ayrı başlatılır.
   const [bulkDecision, setBulkDecision] = useState<"kabul" | "red" | null>(null);
   const [bulkNote, setBulkNote] = useState("");
+  /** Toplu gönderimde kişiye özel notlar: yanlış/eksik bilgiyi mailde düzeltmek için. */
+  const [bulkRowNotes, setBulkRowNotes] = useState<Record<string, string>>({});
+  /** Not kutusu açık olan aday. */
+  const [bulkNoteRowId, setBulkNoteRowId] = useState<string | null>(null);
   const [bulkRunning, setBulkRunning] = useState(false);
   const [bulkConfirmed, setBulkConfirmed] = useState(false);
   /** Yalnızca Atatürk Lisesi öğrencilerine gönderim: ücret elden verilir. */
@@ -302,6 +306,8 @@ export function SubmissionsTable<T extends Row>({
   function openBulkModal(decision: "kabul" | "red") {
     setBulkDecision(decision);
     setBulkNote("");
+    setBulkRowNotes({});
+    setBulkNoteRowId(null);
     setBulkConfirmed(false);
     setBulkOnlyAtaturk(false);
     setBulkSelected(null);
@@ -496,7 +502,10 @@ export function SubmissionsTable<T extends Row>({
             ),
             decision,
             assignedCommittee: committee,
-            customNote: bulkNote.trim(),
+            // Ortak not + bu kişiye özel not birlikte gider.
+            customNote: [bulkNote.trim(), (bulkRowNotes[row.id] ?? "").trim()]
+              .filter(Boolean)
+              .join("\n\n"),
           }),
         });
 
@@ -2869,9 +2878,12 @@ export function SubmissionsTable<T extends Row>({
                       {bulkCandidates.map((row) => {
                         const checked =
                           bulkSelected === null || bulkSelected.has(row.id);
+                        const rowNote = bulkRowNotes[row.id] ?? "";
+                        const noteOpen = bulkNoteRowId === row.id;
                         return (
                           <li key={row.id}>
-                            <label className="flex cursor-pointer items-start gap-2 rounded px-1 py-1 text-[12px] text-muted-foreground transition-colors hover:bg-white/[0.04]">
+                            <div className="flex items-start gap-1">
+                            <label className="flex flex-1 cursor-pointer items-start gap-2 rounded px-1 py-1 text-[12px] text-muted-foreground transition-colors hover:bg-white/[0.04]">
                               <input
                                 type="checkbox"
                                 checked={checked}
@@ -2897,6 +2909,37 @@ export function SubmissionsTable<T extends Row>({
                                 )}
                               </span>
                             </label>
+                            <button
+                              type="button"
+                              onClick={() => setBulkNoteRowId(noteOpen ? null : row.id)}
+                              disabled={bulkRunning}
+                              title="Bu kişinin mailine özel not ekle"
+                              className={cn(
+                                "mt-0.5 shrink-0 rounded p-1 transition-colors hover:text-foreground disabled:opacity-40",
+                                rowNote ? "text-amber-400" : "text-muted-foreground",
+                              )}
+                            >
+                              <MessageSquare className="size-3.5" />
+                            </button>
+                            </div>
+                            {noteOpen && (
+                              <textarea
+                                value={rowNote}
+                                onChange={(e) =>
+                                  setBulkRowNotes((prev) => ({
+                                    ...prev,
+                                    [row.id]: e.target.value,
+                                  }))
+                                }
+                                disabled={bulkRunning}
+                                rows={2}
+                                autoFocus
+                                placeholder={`${String(
+                                  row.name ?? row.person ?? "Bu kişi",
+                                )} için özel not…`}
+                                className="mb-1 ml-6 mr-1 w-[calc(100%-1.75rem)] rounded border border-input bg-transparent px-2 py-1 text-[12px] text-foreground outline-none focus:border-accent"
+                              />
+                            )}
                           </li>
                         );
                       })}
@@ -2953,6 +2996,12 @@ export function SubmissionsTable<T extends Row>({
                   placeholder="Tüm alıcılara eklenecek kısa not…"
                   className="mt-1 w-full rounded-lg border border-input bg-transparent px-3 py-2 text-[13px] text-foreground outline-none focus:border-accent"
                 />
+                <p className="mt-1 text-[11.5px] leading-relaxed text-muted-foreground">
+                  Yazdığınız metin mailin altındaki &quot;Not&quot; kutusunda görünür.
+                  Yanlış giren bir bilgi varsa listedeki konuşma simgesiyle o
+                  kişiye özel not ekleyin; iki not birlikte gönderilir. Not
+                  eklenen adaylar sarı simgeyle işaretlenir.
+                </p>
 
                 <p className="mt-3 text-[11.5px] leading-relaxed text-amber-400/90">
                   Resend ücretsiz planda günde 100 mail ve saniyede 2 istek:
