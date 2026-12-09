@@ -17,6 +17,9 @@ const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL || "https://alcalistay.com").
 );
 const LOGO_URL = `${SITE_URL}/logo-mail.png`;
 const SITE_LINK = `${SITE_URL}/`;
+/** Study guide PDF'i sitede durur; mail yalnızca bağlantı verir. */
+const STUDY_GUIDE_URL =
+  process.env.STUDY_GUIDE_URL || `${SITE_URL}/study-guides/alcal-27-study-guide.pdf`;
 
 export type SendEmailResult = {
   success: boolean;
@@ -254,6 +257,21 @@ export function renderDecisionHtml({
       </tr>
     </table>`;
 
+  /** Study guide yalnızca kabul mailinde gider. */
+  const studyGuideHtml = isAccepted
+    ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 20px;background-color:${theme.inset};border:1px solid ${theme.border};border-radius:6px;">
+        <tr>
+          <td style="padding:14px 16px 0;font-size:10.5px;font-weight:600;letter-spacing:0.16em;text-transform:uppercase;color:${theme.muted};">Study guide</td>
+        </tr>
+        <tr>
+          <td style="padding:8px 16px 16px;">
+            <p style="margin:0 0 14px;font-size:13.5px;line-height:1.8;color:${theme.text};">Çalıştaya hazırlanmanız için hazırladığımız Study Guide (çalışma rehberi) aşağıdaki düğmeden indirilebilir.</p>
+            <a href="${STUDY_GUIDE_URL}" style="display:inline-block;padding:11px 20px;background-color:${theme.gold};color:#0a1019;font-size:13px;font-weight:600;letter-spacing:0.02em;text-decoration:none;border-radius:5px;">Study Guide'ı İndir</a>
+          </td>
+        </tr>
+      </table>`
+    : "";
+
   const bodyContent = isAccepted
     ? `
       ${paragraph(`Sayın <strong style="color:${theme.heading};font-weight:600;">${safeName}</strong>,`)}
@@ -264,6 +282,7 @@ export function renderDecisionHtml({
       )}
       ${assignedHtml}
       ${paymentHtml}
+      ${studyGuideHtml}
       ${customNoteHtml}
       ${paragraph(
         "Çalıştay programı, komite bilgileri ve diğer ayrıntılar önümüzdeki günlerde sizinle paylaşılacaktır. Güncellemelerden haberdar olmak için e-postanızı düzenli olarak kontrol ediniz."
