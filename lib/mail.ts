@@ -187,8 +187,6 @@ export function renderDecisionHtml({
       ? `<div style="margin:4px 0 20px;padding:20px 22px;background-color:${theme.surface};border:1px solid ${theme.border};border-radius:10px;">
           ${kicker("Atandığınız komite")}
           <div style="font-size:26px;line-height:1.25;font-weight:600;letter-spacing:-0.01em;color:${theme.ink};">${committeeDisplay}</div>
-          <div style="height:1px;background-color:${theme.border};margin:14px 0 12px;font-size:0;line-height:1px;">&nbsp;</div>
-          <div style="font-size:14.5px;line-height:1.65;color:${theme.muted};">Study guide'lar yakında size ulaşacaktır.</div>
         </div>`
       : "";
 
