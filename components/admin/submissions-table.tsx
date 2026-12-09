@@ -252,6 +252,8 @@ export function SubmissionsTable<T extends Row>({
 
   // E-posta Gönderme Modalı State'leri
   const [emailModalOpen, setEmailModalOpen] = useState(false);
+  /** Mail penceresi satırdan açıldıysa detay profili gösterme. */
+  const [emailOnly, setEmailOnly] = useState(false);
   const [emailDecisionType, setEmailDecisionType] = useState<"kabul" | "red">("kabul");
   const [emailAssignedCommittee, setEmailAssignedCommittee] = useState("");
   const [emailCustomNote, setEmailCustomNote] = useState("");
@@ -323,8 +325,10 @@ export function SubmissionsTable<T extends Row>({
     setBulkConfirmed(false);
   }
 
+  /** Detay profilinden açılan mail penceresi. */
   function openEmailModal(type: "kabul" | "red") {
     if (!selectedRow) return;
+    setEmailOnly(false);
     setEmailDecisionType(type);
     const choices = getRowChoices(selectedRow);
     setEmailAssignedCommittee(
@@ -332,6 +336,26 @@ export function SubmissionsTable<T extends Row>({
     );
     setEmailCustomNote("");
     setEmailModalOpen(true);
+  }
+
+  /** Listeden doğrudan mail penceresi: profil açılmaz. */
+  function openEmailFor(row: T, type: "kabul" | "red") {
+    const choices = getRowChoices(row);
+    setSelectedRow(row);
+    setEmailOnly(true);
+    setEmailDecisionType(type);
+    setEmailAssignedCommittee(String(row.assignedCommittee || choices[0] || "hukuk"));
+    setEmailCustomNote("");
+    setEmailModalOpen(true);
+  }
+
+  /** Mail penceresini kapatır; satırdan açıldıysa seçimi de temizler. */
+  function closeEmailModal() {
+    setEmailModalOpen(false);
+    if (emailOnly) {
+      setEmailOnly(false);
+      setSelectedRow(null);
+    }
   }
 
   async function handleSendDecisionEmail() {
@@ -412,7 +436,7 @@ export function SubmissionsTable<T extends Row>({
           ? `Kabul e-postası ${name} adlı adaya iletildi!`
           : `Bilgilendirme e-postası ${name} adlı adaya iletildi!`,
       );
-      setEmailModalOpen(false);
+      closeEmailModal();
     } catch (err: unknown) {
       const error = err as Error;
       toast.error("E-posta gönderilemedi", {
@@ -600,7 +624,7 @@ export function SubmissionsTable<T extends Row>({
     }
 
     toast.success("Gmail yeni sekmede açıldı ve durum güncellendi!");
-    setEmailModalOpen(false);
+    closeEmailModal();
   }
 
   // Dışa Aktarma Menüsü Açık/Kapalı
@@ -2181,7 +2205,20 @@ export function SubmissionsTable<T extends Row>({
                     ))}
                   </div>
 
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {!Boolean(row.decisionEmailSent) && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openEmailFor(row, "kabul");
+                        }}
+                        className="inline-flex items-center gap-1 rounded-md border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 text-[11.5px] font-semibold text-emerald-300 transition-colors hover:bg-emerald-500/25"
+                      >
+                        <Mail className="size-3" />
+                        Kabul maili
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => openDetailModal(row)}
@@ -2576,6 +2613,20 @@ export function SubmissionsTable<T extends Row>({
                         className="px-3 py-4 align-top text-right"
                       >
                         <div className="flex items-center justify-end gap-1.5">
+                          {!Boolean(row.decisionEmailSent) && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openEmailFor(row, "kabul");
+                              }}
+                              title="Profil açmadan kabul maili gönder"
+                              className="inline-flex items-center gap-1 rounded-md border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 text-[11.5px] font-semibold text-emerald-300 transition-colors hover:bg-emerald-500/25"
+                            >
+                              <Mail className="size-3" />
+                              Kabul maili
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={(e) => {
@@ -2997,7 +3048,7 @@ export function SubmissionsTable<T extends Row>({
       )}
 
       {/* 5. DETAY MODALI */}
-      {selectedRow && (
+      {selectedRow && !emailModalOpen && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm animate-in fade-in duration-200"
           onClick={() => setSelectedRow(null)}
@@ -3487,7 +3538,7 @@ export function SubmissionsTable<T extends Row>({
       {emailModalOpen && selectedRow && (
         <div
           className="fixed inset-0 z-[60] flex items-center justify-center bg-black/75 p-4 backdrop-blur-md animate-in fade-in duration-200"
-          onClick={() => !emailSending && setEmailModalOpen(false)}
+          onClick={() => !emailSending && closeEmailModal()}
         >
           <div
             className="relative flex w-full max-w-lg flex-col rounded-2xl border border-border bg-card p-6 shadow-2xl animate-in zoom-in-95 duration-200"
@@ -3523,7 +3574,7 @@ export function SubmissionsTable<T extends Row>({
               <button
                 type="button"
                 disabled={emailSending}
-                onClick={() => setEmailModalOpen(false)}
+                onClick={closeEmailModal}
                 className="rounded-lg border border-border p-1.5 text-muted-foreground transition-colors hover:text-foreground"
               >
                 <X className="size-4" />
@@ -3596,7 +3647,7 @@ export function SubmissionsTable<T extends Row>({
               <button
                 type="button"
                 disabled={emailSending}
-                onClick={() => setEmailModalOpen(false)}
+                onClick={closeEmailModal}
                 className="rounded-lg border border-border bg-white/5 px-3.5 py-2 text-[12.5px] font-medium text-muted-foreground hover:bg-white/10 hover:text-foreground"
               >
                 Vazgeç
