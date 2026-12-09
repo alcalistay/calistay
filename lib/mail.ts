@@ -11,16 +11,14 @@ const MAIL_FROM =
   process.env.MAIL_FROM || "ALÇAL'27 Organizasyon Ekibi <onboarding@resend.dev>";
 /** Cevapların düşeceği adres. */
 const CONTACT_EMAIL = process.env.MAIL_REPLY_TO || "alcalistay26@gmail.com";
-/** E-posta istemcileri göreli yolu çözmez; logo ve bağlantılar mutlak adres ister. */
+/** E-posta istemcileri göreli yolu çözmez; bağlantılar mutlak adres ister. */
 const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL || "https://alcalistay.com").replace(
   /\/+$/,
   ""
 );
-const LOGO_URL = `${SITE_URL}/logo-mail.png`;
 const SITE_LINK = `${SITE_URL}/`;
-/** Study guide PDF'i sitede durur; mail yalnızca bağlantı verir. */
-const STUDY_GUIDE_URL =
-  process.env.STUDY_GUIDE_URL || `${SITE_URL}/study-guides/alcal-27-study-guide.pdf`;
+/** Mailde günler tek tek yazılır. */
+const DATE_LABEL = "15 - 16 - 17 Ocak 2027";
 
 export type SendEmailResult = {
   success: boolean;
@@ -103,18 +101,20 @@ function escapeHtml(value: string): string {
     .replace(/"/g, "&quot;");
 }
 
-/** Sitenin lacivert zemin + kısık altın vurgu paleti. */
+/**
+ * Site paleti: derin lacivert zemin, saydam beyaz yüzeyler, çelik mavisi
+ * vurgu (globals.css tokenlarıyla aynı tonlar).
+ */
 const theme = {
-  background: "#0a1019",
-  card: "#101827",
-  inset: "#0c1421",
-  border: "#202b3e",
-  heading: "#f1f4fa",
-  text: "#c3ccdb",
-  muted: "#8a97ac",
-  faint: "#6d7a90",
-  gold: "#d3b273",
-  neutral: "#93a1b8",
+  deep: "#0d1726",
+  surface: "#16202f",
+  border: "#273343",
+  ink: "#f6f8fa",
+  body: "#c2cedd",
+  muted: "#a3b1c4",
+  faint: "#7e8da3",
+  accent: "#93a9cd",
+  white: "#f6f8fa",
 } as const;
 
 const FONT_STACK =
@@ -155,10 +155,8 @@ export function renderDecisionHtml({
         : "Delege";
 
   const safeName = escapeHtml(name || "");
-  const accent = isAccepted ? theme.gold : theme.neutral;
   const shortRole = roleShortName(applicantType);
 
-  const badgeText = isAccepted ? "Başvuru kabul edildi" : "Değerlendirme sonucu";
   const headingText = isAccepted
     ? "Başvurunuz kabul edildi"
     : `${shortRole} başvurunuz reddedildi`;
@@ -172,115 +170,101 @@ export function renderDecisionHtml({
     ? escapeHtml(getCommitteeName(assignedCommittee))
     : "";
 
+  const paragraph = (html: string, last = false) =>
+    `<p style="margin:0 0 ${last ? 0 : 16}px;font-size:15.5px;line-height:1.75;color:${theme.body};">${html}</p>`;
+
+  const mailLink = `<a href="mailto:${CONTACT_EMAIL}" style="color:${theme.accent};text-decoration:none;">${CONTACT_EMAIL}</a>`;
+
+  /** Site etiketleri: küçük, büyük harf, geniş aralık. */
+  const kicker = (text: string, align = "center") =>
+    `<p style="margin:0 0 8px;text-align:${align};font-size:11px;font-weight:600;letter-spacing:0.16em;text-transform:uppercase;color:${theme.accent};">${text}</p>`;
+
+  const hr = `<div style="height:1px;background-color:${theme.border};margin:26px 0;font-size:0;line-height:1px;">&nbsp;</div>`;
+
+  /** Komite ataması: site kartı gibi yüzey + büyük komite adı. */
   const assignedHtml =
     isAccepted && committeeDisplay
-      ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 20px;background-color:${theme.inset};border:1px solid ${theme.border};border-radius:6px;">
-          <tr>
-            <td style="padding:13px 16px;font-size:10.5px;font-weight:600;letter-spacing:0.16em;text-transform:uppercase;color:${theme.muted};">Atandığınız komite</td>
-            <td align="right" style="padding:13px 16px;font-size:14.5px;font-weight:600;color:${theme.heading};">${committeeDisplay}</td>
-          </tr>
-        </table>`
+      ? `<div style="margin:4px 0 20px;padding:20px 22px;background-color:${theme.surface};border:1px solid ${theme.border};border-radius:10px;">
+          ${kicker("Atandığınız komite")}
+          <div style="font-size:26px;line-height:1.25;font-weight:600;letter-spacing:-0.01em;color:${theme.ink};">${committeeDisplay}</div>
+          <div style="height:1px;background-color:${theme.border};margin:14px 0 12px;font-size:0;line-height:1px;">&nbsp;</div>
+          <div style="font-size:14.5px;line-height:1.65;color:${theme.muted};">Study guide'lar yakında size ulaşacaktır.</div>
+        </div>`
       : "";
 
-  const customNoteHtml = customNote
-    ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 20px;">
-        <tr>
-          <td style="padding:2px 0 2px 14px;border-left:2px solid ${accent};">
-            <div style="font-size:10.5px;font-weight:600;letter-spacing:0.16em;text-transform:uppercase;color:${theme.muted};">Organizasyon notu</div>
-            <div style="margin-top:7px;font-size:13.5px;line-height:1.75;color:${theme.text};">${escapeHtml(
-              customNote
-            ).replace(/\n/g, "<br/>")}</div>
-          </td>
-        </tr>
-      </table>`
-    : "";
-
-  const paragraph = (html: string, last = false) =>
-    `<p style="margin:0 0 ${last ? 0 : 16}px;font-size:14px;line-height:1.8;color:${theme.text};">${html}</p>`;
-
-  /**
-   * Atatürk Lisesi öğrencileri ücreti elden verir, IBAN gönderilmez.
-   * Diğer okullar için IBAN ve açıklama kuralları gönderilir.
-   */
-  const ataturkStudent = isAtaturkLisesi(school);
-
-  const paymentRows = ataturkStudent
-    ? ""
-    : `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:12px 0 0;background-color:${theme.background};border:1px solid ${theme.border};border-radius:6px;">
-        <tr>
-          <td style="padding:10px 14px;font-size:10.5px;font-weight:600;letter-spacing:0.16em;text-transform:uppercase;color:${theme.muted};border-bottom:1px solid ${theme.border};">Hesap adı</td>
-          <td align="right" style="padding:10px 14px;font-size:13px;color:${theme.heading};border-bottom:1px solid ${theme.border};">Atatürk Lisesi Okul Aile Birliği Başkanlığı</td>
-        </tr>
-        <tr>
-          <td style="padding:10px 14px;font-size:10.5px;font-weight:600;letter-spacing:0.16em;text-transform:uppercase;color:${theme.muted};">IBAN</td>
-          <td align="right" style="padding:10px 14px;font-size:13px;font-weight:600;color:${theme.heading};letter-spacing:0.04em;">TR51 0001 2001 2580 0016 1000 32</td>
-        </tr>
-      </table>`;
-
-  const paymentHtml = `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 20px;background-color:${theme.inset};border:1px solid ${theme.border};border-radius:6px;">
+  /** Tek düğme: sitedeki birincil buton gibi beyaz zemin, lacivert yazı. */
+  const sendReceiptButton = `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:4px 0 18px;">
       <tr>
-        <td style="padding:14px 16px 0;font-size:10.5px;font-weight:600;letter-spacing:0.16em;text-transform:uppercase;color:${theme.muted};">Katılım ödemesi</td>
-      </tr>
-      <tr>
-        <td style="padding:8px 16px 16px;">
-          <p style="margin:0;font-size:13.5px;line-height:1.8;color:${theme.text};">${
-            ataturkStudent
-              ? `Katılım ücreti <strong style="color:${theme.heading};font-weight:600;">2.500 TL</strong>'dir. Ödemenizi <strong style="color:${theme.heading};font-weight:600;">5 iş günü</strong> içinde Atatürk Lisesi'nde <strong style="color:${theme.heading};font-weight:600;">Ceylin İmdat</strong>'a elden ulaştırmanız beklenmektedir.`
-              : `Aşağıdaki IBAN, Atatürk Lisesi Okul Aile Birliği Başkanlığına aittir. Katılım ücreti <strong style="color:${theme.heading};font-weight:600;">2.500 TL</strong>'dir. Ödemenizi <strong style="color:${theme.heading};font-weight:600;">5 iş günü</strong> içinde bu hesaba göndermeniz beklenmektedir.`
-          }</p>
-          ${paymentRows}
-          <p style="margin:12px 0 0;font-size:13px;line-height:1.75;color:${theme.muted};">Ödeme belirtilen süre içinde yapılmazsa başvurunuz iptal edilir.</p>
-          ${
-            ataturkStudent
-              ? ""
-              : `<p style="margin:12px 0 0;font-size:13px;line-height:1.75;color:${theme.text};"><strong style="color:${theme.heading};font-weight:600;">ÖNEMLİ:</strong> Havale/EFT açıklamasına "Adınız Soyadınız - T.C. Kimlik Numaranız - Bağış" yazın. Örnek: "Ali Yılmaz, 12345678901, Bağış". Bilgiler eksik veya yanlış olursa ödemenin kime ait olduğu bulunamaz ve başvurunuz geçersiz sayılabilir.</p>
-          <p style="margin:10px 0 0;font-size:13px;line-height:1.75;color:${theme.text};">Ödemenizi tamamladıktan sonra dekontu <a href="mailto:${CONTACT_EMAIL}" style="color:${theme.gold};text-decoration:none;">${CONTACT_EMAIL}</a> adresine gönderin.</p>`
-          }
+        <td align="center" bgcolor="${theme.white}" style="background-color:${theme.white};border-radius:8px;">
+          <a href="mailto:${CONTACT_EMAIL}?subject=AL%C3%87AL'27%20-%20%C3%96deme%20Dekontu" style="display:block;padding:15px 20px;font-size:15px;font-weight:600;color:${theme.deep};text-decoration:none;">Dekontu e-posta ile gönder</a>
         </td>
       </tr>
     </table>`;
 
-  /** Study guide yalnızca kabul mailinde gider. */
-  const studyGuideHtml = isAccepted
-    ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 20px;background-color:${theme.inset};border:1px solid ${theme.border};border-radius:6px;">
-        <tr>
-          <td style="padding:14px 16px 0;font-size:10.5px;font-weight:600;letter-spacing:0.16em;text-transform:uppercase;color:${theme.muted};">Study guide</td>
-        </tr>
-        <tr>
-          <td style="padding:8px 16px 16px;">
-            <p style="margin:0 0 14px;font-size:13.5px;line-height:1.8;color:${theme.text};">Çalıştaya hazırlanmanız için hazırladığımız Study Guide (çalışma rehberi) aşağıdaki düğmeden indirilebilir.</p>
-            <a href="${STUDY_GUIDE_URL}" style="display:inline-block;padding:11px 20px;background-color:${theme.gold};color:#0a1019;font-size:13px;font-weight:600;letter-spacing:0.02em;text-decoration:none;border-radius:5px;">Study Guide'ı İndir</a>
-          </td>
-        </tr>
-      </table>`
+  /**
+   * Atatürk Lisesi öğrencileri ücreti 12 / F sınıfından Ceylin İmdat'a teslim eder, IBAN gönderilmez.
+   * Diğer okullar için IBAN ve açıklama kuralları gönderilir.
+   */
+  const ataturkStudent = isAtaturkLisesi(school);
+
+  const paymentHtml = ataturkStudent
+    ? `${hr}
+      ${kicker("Katılım ödemesi")}
+      ${paragraph(
+        `Katılım ücreti <strong style="color:${theme.ink};font-weight:600;">2.500 TL</strong>'dir. Ödemenizi <strong style="color:${theme.ink};font-weight:600;">5 iş günü</strong> içinde <strong style="color:${theme.ink};font-weight:600;">12 / F sınıfından Ceylin İmdat</strong>'a teslim etmeniz beklenmektedir.`
+      )}
+      ${paragraph("Ödeme belirtilen süre içinde yapılmazsa başvurunuz iptal edilir.", true)}`
+    : `${hr}
+      ${kicker("Katılım ödemesi")}
+      ${paragraph(
+        `Katılım ücreti <strong style="color:${theme.ink};font-weight:600;">2.500 TL</strong>'dir. Ödemenizi <strong style="color:${theme.ink};font-weight:600;">5 iş günü</strong> içinde aşağıdaki hesaba göndermeniz beklenmektedir.`
+      )}
+      <div style="margin:0 0 16px;padding:16px 18px;background-color:${theme.surface};border:1px solid ${theme.border};border-radius:10px;">
+        <div style="font-size:12px;line-height:1.7;color:${theme.faint};">Hesap adı</div>
+        <div style="font-size:14.5px;font-weight:600;line-height:1.5;color:${theme.ink};">Atatürk Lisesi Okul Aile Birliği Başkanlığı</div>
+        <div style="margin-top:12px;font-size:12px;line-height:1.7;color:${theme.faint};">IBAN</div>
+        <div style="font-size:15.5px;font-weight:600;letter-spacing:0.04em;color:${theme.ink};">TR51 0001 2001 2580 0016 1000 32</div>
+      </div>
+      ${paragraph(
+        'Havale/EFT açıklamasına "Adınız Soyadınız - T.C. Kimlik Numaranız - Bağış" yazın. Örnek: "Ali Yılmaz, 12345678901, Bağış". Bilgiler eksik veya yanlış olursa ödemenin kime ait olduğu bulunamaz ve başvurunuz geçersiz sayılabilir.'
+      )}
+      ${sendReceiptButton}
+      ${paragraph("Ödeme belirtilen süre içinde yapılmazsa başvurunuz iptal edilir.", true)}`;
+
+  const customNoteHtml = customNote
+    ? `<div style="margin:22px 0 0;padding:16px 18px;background-color:${theme.surface};border:1px solid ${theme.border};border-radius:10px;font-size:14.5px;line-height:1.7;color:${theme.body};">
+        <strong style="color:${theme.ink};font-weight:600;">Not:</strong> ${escapeHtml(
+          customNote
+        ).replace(/\n/g, "<br>")}
+      </div>`
     : "";
+
+  const signature = `${paragraph("Saygılarımızla,<br>ALÇAL'27 Organizasyon Ekibi", true)}`;
 
   const bodyContent = isAccepted
     ? `
-      ${paragraph(`Sayın <strong style="color:${theme.heading};font-weight:600;">${safeName}</strong>,`)}
+      ${paragraph(`Sayın ${safeName},`)}
       ${paragraph(
-        `<strong style="color:${theme.heading};font-weight:600;">ALÇAL'27 (Atatürk Lisesi Çalıştayı 2027)</strong> için yaptığınız <strong style="color:${theme.heading};font-weight:600;">${escapeHtml(
+        `ALÇAL'27 (Atatürk Lisesi Çalıştayı 2027) için yaptığınız ${escapeHtml(
           roleName
-        )}</strong> başvurusunun <strong style="color:${theme.heading};font-weight:600;">kabul edildiğini</strong> bildirmekten mutluluk duyarız. Gösterdiğiniz ilgi için teşekkür eder, sizi aramızda görmekten memnuniyet duyarız.`
+        )} başvurusunun kabul edildiğini bildirmekten mutluluk duyarız. Gösterdiğiniz ilgi için teşekkür eder, sizi aramızda görmekten memnuniyet duyarız.`
       )}
       ${assignedHtml}
       ${paymentHtml}
-      ${studyGuideHtml}
       ${customNoteHtml}
+      ${hr}
       ${paragraph(
         "Çalıştay programı, komite bilgileri ve diğer ayrıntılar önümüzdeki günlerde sizinle paylaşılacaktır. Güncellemelerden haberdar olmak için e-postanızı düzenli olarak kontrol ediniz."
       )}
-      ${paragraph(
-        "Bir kez daha tebrik eder, çalıştayda sizi görmeyi sabırsızlıkla bekleriz.",
-        true
-      )}
+      ${paragraph("Bir kez daha tebrik eder, çalıştayda sizi görmeyi sabırsızlıkla bekleriz.")}
+      ${signature}
     `
     : `
-      ${paragraph(`Sayın <strong style="color:${theme.heading};font-weight:600;">${safeName}</strong>,`)}
+      ${paragraph(`Sayın ${safeName},`)}
       ${paragraph(
-        `<strong style="color:${theme.heading};font-weight:600;">ALÇAL'27 (Atatürk Lisesi Çalıştayı 2027)</strong> için yaptığınız <strong style="color:${theme.heading};font-weight:600;">${escapeHtml(
+        `ALÇAL'27 (Atatürk Lisesi Çalıştayı 2027) için yaptığınız ${escapeHtml(
           roleName
-        )}</strong> başvurusu Akademi ve Organizasyon Kurulumuz tarafından değerlendirildi.`
+        )} başvurusu Akademi ve Organizasyon Kurulumuz tarafından değerlendirildi.`
       )}
       ${paragraph(
         "Bu yılki kontenjanlarımız ve komite kapasitelerimiz sınırlı olduğu için başvurunuzu bu dönem olumlu olarak sonuçlandıramadığımızı bildirmek isteriz."
@@ -288,15 +272,16 @@ export function renderDecisionHtml({
       ${
         applicantType === "chair"
           ? paragraph(
-              `Chair başvurunuz olumlu sonuçlanmadı; ancak delege olarak aramızda yer almak isterseniz <a href="mailto:${CONTACT_EMAIL}" style="color:${theme.gold};text-decoration:none;">${CONTACT_EMAIL}</a> adresinden bize ulaşabilirsiniz.`
+              `Chair başvurunuz olumlu sonuçlanmadı; ancak delege olarak aramızda yer almak isterseniz ${mailLink} adresinden bize ulaşabilirsiniz.`
             )
           : ""
       }
       ${customNoteHtml}
+      ${hr}
       ${paragraph(
-        "Akademik ve kişisel yolculuğunuzda başarılar diler, gelecekteki çalışmalarımızda sizi tekrar aramızda görmekten mutluluk duyarız.",
-        true
+        "Akademik ve kişisel yolculuğunuzda başarılar diler, gelecekteki çalışmalarımızda sizi tekrar aramızda görmekten mutluluk duyarız."
       )}
+      ${signature}
     `;
 
   return `
@@ -309,69 +294,47 @@ export function renderDecisionHtml({
   <meta name="supported-color-schemes" content="dark">
   <title>${headingText}</title>
 </head>
-<body style="margin:0;padding:0;background-color:${theme.background};font-family:${FONT_STACK};">
+<body style="margin:0;padding:0;background-color:${theme.deep};font-family:${FONT_STACK};">
   <div style="display:none;max-height:0;max-width:0;overflow:hidden;opacity:0;color:transparent;font-size:1px;line-height:1px;">${preheader}</div>
 
-  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${theme.background}" style="background-color:${theme.background};">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${theme.deep}" style="background-color:${theme.deep};">
     <tr>
-      <td align="center" style="padding:40px 16px 48px;">
+      <td align="center" style="padding:38px 20px 44px;">
         <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:560px;font-family:${FONT_STACK};">
 
-          <!-- Marka -->
+          <!-- Ortalanmış üst blok -->
           <tr>
-            <td bgcolor="${theme.background}" style="padding:0 2px 20px;background-color:${theme.background};">
-              <table role="presentation" cellpadding="0" cellspacing="0" border="0">
-                <tr>
-                  <td valign="middle" style="padding:0 12px 0 0;">
-                    <img src="${LOGO_URL}" width="40" height="40" alt="Atatürk Lisesi Çalıştayı logosu" style="display:block;width:40px;height:40px;border:0;outline:none;text-decoration:none;">
-                  </td>
-                  <td valign="middle">
-                    <div style="font-size:12.5px;font-weight:600;letter-spacing:0.18em;text-transform:uppercase;color:#e8ecf4;line-height:1.2;">ALÇAL'27</div>
-                    <div style="margin-top:4px;font-size:11px;color:${theme.muted};line-height:1.4;">Atatürk Lisesi Çalıştayı 2027</div>
-                  </td>
-                </tr>
-              </table>
-            </td>
-          </tr>
-
-          <!-- Karar kartı -->
-          <tr>
-            <td bgcolor="${theme.card}" style="background-color:${theme.card};border:1px solid ${theme.border};border-top:2px solid ${accent};border-radius:8px;">
-              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
-                <tr>
-                  <td style="padding:28px 30px 0;">
-                    <div style="font-size:10.5px;font-weight:700;letter-spacing:0.24em;text-transform:uppercase;color:${accent};line-height:1.5;">${badgeText}</div>
-                  </td>
-                </tr>
-                <tr>
-                  <td style="padding:9px 30px 0;">
-                    <h1 style="margin:0;font-size:21px;line-height:1.4;font-weight:600;color:${theme.heading};letter-spacing:-0.01em;">${headingText}</h1>
-                  </td>
-                </tr>
-                <tr>
-                  <td style="padding:18px 30px 0;">
-                    <div style="height:1px;background-color:${theme.border};font-size:0;line-height:1px;">&nbsp;</div>
-                  </td>
-                </tr>
-                <tr>
-                  <td style="padding:20px 30px 30px;">${bodyContent}</td>
-                </tr>
-              </table>
-            </td>
-          </tr>
-
-          <!-- Alt bilgi -->
-          <tr>
-            <td style="padding:22px 4px 0;">
-              <div style="font-size:11.5px;line-height:1.85;color:${theme.faint};">
-                <strong style="display:block;font-size:12px;font-weight:600;color:#a9b4c6;margin-bottom:2px;">ALÇAL'27 Organizasyon Ekibi</strong>
-                Eskişehir Atatürk Lisesi &middot; ${escapeHtml(event.dateLabelLong)}<br>
-                <a href="mailto:${CONTACT_EMAIL}" style="color:${theme.gold};text-decoration:none;">${CONTACT_EMAIL}</a>
-                <span style="color:#3a4356;">&nbsp;&middot;&nbsp;</span>
-                <a href="${event.contact.instagramUrl}" style="color:${theme.gold};text-decoration:none;">@${event.contact.instagram}</a>
-                <span style="color:#3a4356;">&nbsp;&middot;&nbsp;</span>
-                <a href="${SITE_LINK}" style="color:${theme.gold};text-decoration:none;">alcalistay.com</a>
+            <td align="center" style="padding:0 0 26px;text-align:center;">
+              <div style="font-size:22px;line-height:1.2;font-weight:700;letter-spacing:-0.01em;color:${theme.ink};">
+                ALÇAL<span style="color:${theme.accent};">'27</span>
               </div>
+              <div style="margin-top:6px;font-size:11px;font-weight:600;letter-spacing:0.16em;text-transform:uppercase;color:${theme.muted};">
+                Atatürk Lisesi Çalıştayı 2027
+              </div>
+              <div style="margin-top:4px;font-size:11px;font-weight:600;letter-spacing:0.16em;text-transform:uppercase;color:${theme.faint};">
+                ${DATE_LABEL}
+              </div>
+            </td>
+          </tr>
+
+          <!-- Başlık ve gövde -->
+          <tr>
+            <td bgcolor="${theme.surface}" align="center" style="background-color:${theme.surface};border:1px solid ${theme.border};border-radius:12px;padding:30px 28px;text-align:center;">
+              <h1 style="margin:0 0 18px;font-size:25px;line-height:1.3;font-weight:600;letter-spacing:-0.01em;color:${theme.ink};text-align:center;">${headingText}</h1>
+              ${bodyContent}
+            </td>
+          </tr>
+
+          <!-- Ortalanmış alt bilgi -->
+          <tr>
+            <td align="center" style="padding:22px 8px 0;text-align:center;font-size:12px;line-height:1.9;color:${theme.faint};">
+              ALÇAL'27 Organizasyon Ekibi &middot; Eskişehir Atatürk Lisesi<br>
+              ${DATE_LABEL}<br>
+              <a href="mailto:${CONTACT_EMAIL}" style="color:${theme.muted};text-decoration:none;">${CONTACT_EMAIL}</a>
+              &middot;
+              <a href="${event.contact.instagramUrl}" style="color:${theme.muted};text-decoration:none;">@${event.contact.instagram}</a>
+              &middot;
+              <a href="${SITE_LINK}" style="color:${theme.muted};text-decoration:none;">alcalistay.com</a>
             </td>
           </tr>
 
