@@ -264,6 +264,8 @@ export function SubmissionsTable<T extends Row>({
   const [bulkConfirmed, setBulkConfirmed] = useState(false);
   /** Yalnızca Atatürk Lisesi öğrencilerine gönderim: ücret elden verilir. */
   const [bulkOnlyAtaturk, setBulkOnlyAtaturk] = useState(false);
+  /** Toplu gönderimde seçilen adaylar. null = listedeki herkes seçili. */
+  const [bulkSelected, setBulkSelected] = useState<Set<string> | null>(null);
   const [bulkProgress, setBulkProgress] = useState({
     total: 0,
     done: 0,
@@ -300,7 +302,25 @@ export function SubmissionsTable<T extends Row>({
     setBulkNote("");
     setBulkConfirmed(false);
     setBulkOnlyAtaturk(false);
+    setBulkSelected(null);
     setBulkProgress({ total: 0, done: 0, sent: 0, failed: 0 });
+  }
+
+  /** Toplu gönderim listesinde tek bir adayı seçer veya seçimi kaldırır. */
+  function toggleBulkRow(id: string) {
+    setBulkSelected((prev) => {
+      const next =
+        prev === null ? new Set(bulkCandidates.map((row) => row.id)) : new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+    setBulkConfirmed(false);
+  }
+
+  function selectAllBulkRows() {
+    setBulkSelected(null);
+    setBulkConfirmed(false);
   }
 
   function openEmailModal(type: "kabul" | "red") {
@@ -482,7 +502,8 @@ export function SubmissionsTable<T extends Row>({
       }
 
       setBulkProgress({ total: targets.length, done: i + 1, sent, failed });
-      await sleep(250);
+      // Resend ücretsiz plan: saniyede 2 istek. 0,6 sn bekleme sınırın altında kalır.
+      await sleep(600);
     }
 
     setBulkRunning(false);
@@ -816,7 +837,8 @@ export function SubmissionsTable<T extends Row>({
   );
 
   const bulkQueueForDecision = bulkDecision ? bulkQueue[bulkDecision] : [];
-  const bulkTargets =
+  /** Listede gösterilen uygun adaylar. */
+  const bulkCandidates =
     bulkDecision === "kabul" && bulkOnlyAtaturk
       ? bulkQueueForDecision.filter((row) =>
           isAtaturkLisesi(
@@ -827,6 +849,11 @@ export function SubmissionsTable<T extends Row>({
           ),
         )
       : bulkQueueForDecision;
+  /** Gerçekten mail gidecek adaylar: seçim yoksa uygun adayların tümü. */
+  const bulkTargets =
+    bulkSelected === null
+      ? bulkCandidates
+      : bulkCandidates.filter((row) => bulkSelected.has(row.id));
 
   // İstatistikler
   const counts = useMemo(
@@ -2751,36 +2778,75 @@ export function SubmissionsTable<T extends Row>({
                 <div className="mt-4 rounded-lg border border-border bg-white/[0.02] p-3">
                   <div className="flex items-baseline justify-between">
                     <span className="text-[12.5px] text-muted-foreground">
-                      Hedef alıcı
+                      Seçili alıcı
                     </span>
                     <span className="tnum text-lg font-bold text-foreground">
                       {bulkTargets.length}
                     </span>
                   </div>
-                  {bulkTargets.length > 0 && (
-                    <ul className="mt-2 space-y-1 border-t border-border pt-2">
-                      {bulkTargets.slice(0, 6).map((row) => (
-                        <li
-                          key={row.id}
-                          className="truncate text-[12px] text-muted-foreground"
+                  {bulkCandidates.length > 0 && (
+                    <div className="mt-1 flex items-center justify-between gap-2 text-[11.5px] text-muted-foreground">
+                      <span>{bulkCandidates.length} uygun aday</span>
+                      <span className="flex shrink-0 items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={selectAllBulkRows}
+                          disabled={bulkRunning}
+                          className="text-accent hover:underline disabled:opacity-40"
                         >
-                          {String(row.name ?? row.person ?? "İsimsiz")} ·{" "}
-                          <span className="text-foreground/80">
-                            {String(row.email)}
-                          </span>
-                          {bulkDecision === "kabul" && (
-                            <span className="ml-1.5 text-emerald-400">
-                              ({getAcceptedCommitteeLabel(row)})
-                            </span>
-                          )}
-                        </li>
-                      ))}
-                    </ul>
+                          Tümünü seç
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setBulkSelected(new Set());
+                            setBulkConfirmed(false);
+                          }}
+                          disabled={bulkRunning}
+                          className="hover:underline disabled:opacity-40"
+                        >
+                          Temizle
+                        </button>
+                      </span>
+                    </div>
                   )}
-                  {bulkTargets.length > 6 && (
-                    <p className="mt-1 text-[11.5px] text-muted-foreground">
-                      …ve {bulkTargets.length - 6} kişi daha
-                    </p>
+                  {bulkCandidates.length > 0 && (
+                    <ul className="mt-2 max-h-48 space-y-1 overflow-y-auto border-t border-border pt-2">
+                      {bulkCandidates.map((row) => {
+                        const checked =
+                          bulkSelected === null || bulkSelected.has(row.id);
+                        return (
+                          <li key={row.id}>
+                            <label className="flex cursor-pointer items-start gap-2 rounded px-1 py-1 text-[12px] text-muted-foreground transition-colors hover:bg-white/[0.04]">
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={() => toggleBulkRow(row.id)}
+                                disabled={bulkRunning}
+                                className={cn(
+                                  "mt-0.5 size-3.5 shrink-0",
+                                  bulkDecision === "kabul"
+                                    ? "accent-emerald-500"
+                                    : "accent-rose-500",
+                                )}
+                              />
+                              <span className="min-w-0">
+                                <span className="text-foreground/90">
+                                  {String(row.name ?? row.person ?? "İsimsiz")}
+                                </span>
+                                {" · "}
+                                <span className="break-all">{String(row.email)}</span>
+                                {bulkDecision === "kabul" && (
+                                  <span className="ml-1.5 text-emerald-400">
+                                    ({getAcceptedCommitteeLabel(row)})
+                                  </span>
+                                )}
+                              </span>
+                            </label>
+                          </li>
+                        );
+                      })}
+                    </ul>
                   )}
                   {bulkTargets.length === 0 && (
                     <p className="mt-1 text-[12px] text-rose-400">
@@ -2791,7 +2857,8 @@ export function SubmissionsTable<T extends Row>({
                   )}
                   <p className="mt-2 border-t border-border pt-2 text-[11.5px] leading-relaxed text-muted-foreground">
                     Ekrandaki arama ve filtre ne olursa olsun yalnızca bu liste
-                    gönderilir. Aynı kişiye ikinci kez mail gitmez.
+                    gönderilir. İşaretlediğin kişilere gider; aynı kişiye ikinci
+                    kez mail gitmez.
                     {bulkDecision === "kabul" &&
                       " Kabul mailinde her adayın kabul edildiği komite kullanılır."}
                   </p>
@@ -2804,6 +2871,7 @@ export function SubmissionsTable<T extends Row>({
                       checked={bulkOnlyAtaturk}
                       onChange={(e) => {
                         setBulkOnlyAtaturk(e.target.checked);
+                        setBulkSelected(null);
                         setBulkConfirmed(false);
                       }}
                       disabled={bulkRunning}
@@ -2833,7 +2901,8 @@ export function SubmissionsTable<T extends Row>({
                 />
 
                 <p className="mt-3 text-[11.5px] leading-relaxed text-amber-400/90">
-                  Resend ücretsiz planda günde 100 mail: kota dolduğunda gönderim
+                  Resend ücretsiz planda günde 100 mail ve saniyede 2 istek:
+                  mailler arasında 0,6 sn beklenir. Kota dolduğunda gönderim
                   otomatik durur, gitmeyenler gönderilmedi olarak kalır.
                 </p>
 
