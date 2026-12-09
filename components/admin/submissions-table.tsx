@@ -117,6 +117,13 @@ const getApplicantType = (row: Row): "delege" | "chair" | "admin" => {
   return "delege";
 };
 
+/** Toplu mail listesinde görünen kısa rol adı. */
+const ROLE_LABEL: Record<"delege" | "chair" | "admin", string> = {
+  delege: "Delege",
+  chair: "Chair",
+  admin: "Admin",
+};
+
 const getRowChoices = (row: Row): string[] =>
   Array.isArray(row.choices)
     ? (row.choices as string[]).filter((c) => Boolean(c) && c !== "Admin")
@@ -277,6 +284,10 @@ export function SubmissionsTable<T extends Row>({
    * dışındaki okullar, aksi hâlde seçilen okulun adı.
    */
   const [bulkSchoolFilter, setBulkSchoolFilter] = useState("all");
+  /** Toplu mailde rol süzgeci: varsayılan yalnızca delegeler. */
+  const [bulkRoleFilter, setBulkRoleFilter] = useState<
+    "all" | "delege" | "chair" | "admin"
+  >("delege");
   /** Toplu gönderimde seçilen adaylar. null = listedeki herkes seçili. */
   const [bulkSelected, setBulkSelected] = useState<Set<string> | null>(null);
   const [bulkProgress, setBulkProgress] = useState({
@@ -318,6 +329,7 @@ export function SubmissionsTable<T extends Row>({
     setBulkRowEmails({});
     setBulkConfirmed(false);
     setBulkSchoolFilter("all");
+    setBulkRoleFilter("delege");
     setBulkSelected(null);
     setBulkProgress({ total: 0, done: 0, sent: 0, failed: 0 });
   }
@@ -928,12 +940,36 @@ export function SubmissionsTable<T extends Row>({
   ).length;
 
   /** Okul süzgecine uyan adaylar. */
-  const bulkCandidates = bulkQueueForDecision.filter((row) => {
+  const bulkSchoolCandidates = bulkQueueForDecision.filter((row) => {
     if (bulkSchoolFilter === "all") return true;
     const name = bulkRowSchool(row);
     if (bulkSchoolFilter === "other") return !isAtaturkLisesi(name);
     return name === bulkSchoolFilter;
   });
+
+  /** Rol süzgeci sayıları seçili okula göre hesaplanır. */
+  const bulkRoleGroups = (
+    [
+      { role: "delege", label: "Delege" },
+      { role: "chair", label: "Chair" },
+      { role: "admin", label: "Admin" },
+    ] as const
+  )
+    .map((group) => ({
+      ...group,
+      count: bulkSchoolCandidates.filter(
+        (row) => getApplicantType(row) === group.role,
+      ).length,
+    }))
+    .filter((group) => group.count > 0);
+
+  /** Okul ve rol süzgecine uyan adaylar. */
+  const bulkCandidates =
+    bulkRoleFilter === "all"
+      ? bulkSchoolCandidates
+      : bulkSchoolCandidates.filter(
+          (row) => getApplicantType(row) === bulkRoleFilter,
+        );
   /** Gerçekten mail gidecek adaylar: seçim yoksa uygun adayların tümü. */
   const bulkTargets =
     bulkSelected === null
@@ -2927,28 +2963,65 @@ export function SubmissionsTable<T extends Row>({
                       <label className="block text-[11px] font-medium text-muted-foreground">
                         Okul
                       </label>
-                      <select
-                        value={bulkSchoolFilter}
-                        onChange={(e) => {
-                          setBulkSchoolFilter(e.target.value);
-                          setBulkSelected(null);
-                          setBulkConfirmed(false);
-                        }}
-                        disabled={bulkRunning}
-                        className="mt-1 h-8 w-full rounded-lg border border-input bg-white/5 px-2 text-[12px] [color-scheme:dark] outline-none focus:border-accent"
-                      >
-                        <option value="all">
-                          Tüm okullar ({bulkQueueForDecision.length})
-                        </option>
-                        <option value="other">
-                          Atatürk Lisesi hariç diğer okullar ({bulkOtherCount})
-                        </option>
-                        {bulkSchoolGroups.map((group) => (
-                          <option key={group.name} value={group.name}>
-                            {group.name} ({group.count})
-                          </option>
-                        ))}
-                      </select>
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <label className="block text-[11px] font-medium text-muted-foreground">
+                            Okul
+                          </label>
+                          <select
+                            value={bulkSchoolFilter}
+                            onChange={(e) => {
+                              setBulkSchoolFilter(e.target.value);
+                              setBulkSelected(null);
+                              setBulkConfirmed(false);
+                            }}
+                            disabled={bulkRunning}
+                            className="mt-1 h-8 w-full rounded-lg border border-input bg-white/5 px-2 text-[12px] [color-scheme:dark] outline-none focus:border-accent"
+                          >
+                            <option value="all">
+                              Tüm okullar ({bulkQueueForDecision.length})
+                            </option>
+                            <option value="other">
+                              Atatürk Lisesi hariç ({bulkOtherCount})
+                            </option>
+                            {bulkSchoolGroups.map((group) => (
+                              <option key={group.name} value={group.name}>
+                                {group.name} ({group.count})
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-medium text-muted-foreground">
+                            Rol
+                          </label>
+                          <select
+                            value={bulkRoleFilter}
+                            onChange={(e) => {
+                              setBulkRoleFilter(
+                                e.target.value as
+                                  | "all"
+                                  | "delege"
+                                  | "chair"
+                                  | "admin",
+                              );
+                              setBulkSelected(null);
+                              setBulkConfirmed(false);
+                            }}
+                            disabled={bulkRunning}
+                            className="mt-1 h-8 w-full rounded-lg border border-input bg-white/5 px-2 text-[12px] [color-scheme:dark] outline-none focus:border-accent"
+                          >
+                            <option value="all">
+                              Tümü ({bulkSchoolCandidates.length})
+                            </option>
+                            {bulkRoleGroups.map((group) => (
+                              <option key={group.role} value={group.role}>
+                                {group.label} ({group.count})
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      </div>
                       {bulkSchoolFilter !== "all" &&
                         bulkSchoolFilter !== "other" && (
                           <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
@@ -3008,6 +3081,7 @@ export function SubmissionsTable<T extends Row>({
                                   )}
                                 />
                                 <span className="block truncate text-[11px] text-muted-foreground/80">
+                                  {ROLE_LABEL[getApplicantType(row)]} ·{" "}
                                   {bulkRowSchool(row)}
                                 </span>
                                 {bulkDecision === "kabul" && (
@@ -3055,9 +3129,11 @@ export function SubmissionsTable<T extends Row>({
                   )}
                   {bulkTargets.length === 0 && (
                     <p className="mt-1 text-[12px] text-rose-400">
-                      {bulkDecision === "kabul"
-                        ? "Durumu kabul olan ve henüz mail gönderilmemiş aday yok."
-                        : "Durumu red olan ve henüz mail gönderilmemiş aday yok."}
+                      {bulkSchoolCandidates.length > 0
+                        ? "Seçili okul ve rolde mail gönderilmemiş aday yok."
+                        : bulkDecision === "kabul"
+                          ? "Durumu kabul olan ve henüz mail gönderilmemiş aday yok."
+                          : "Durumu red olan ve henüz mail gönderilmemiş aday yok."}
                     </p>
                   )}
                   <p className="mt-2 border-t border-border pt-2 text-[11.5px] leading-relaxed text-muted-foreground">
@@ -3066,14 +3142,12 @@ export function SubmissionsTable<T extends Row>({
                     kez mail gitmez.
                     {bulkDecision === "kabul" &&
                       " Kabul mailinde her adayın kabul edildiği komite kullanılır."}
-                    {" "}Okul süzgeciyle tek bir okula veya Atatürk Lisesi
-                    dışındaki okullara gönderebilirsin. E-posta adresi yanlış
-                    yazılmışsa listede üzerine tıklayıp düzeltin; mail yeni
-                    adrese gider ve kayda yazılır.
+                    {" "}Okul süzgeciyle tek bir okula, rol süzgeciyle yalnızca
+                    delegelere gönderebilirsin. Mailler arasında 0,6 sn
+                    beklenir. E-posta adresi yanlış yazılmışsa listede üzerine
+                    tıklayıp düzeltin; mail yeni adrese gider ve kayda yazılır.
                   </p>
                 </div>
-
-
 
                 <label className="mt-3 block text-[12px] font-medium text-muted-foreground">
                   Ortak not (isteğe bağlı)
