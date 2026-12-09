@@ -117,6 +117,31 @@ const FONT_STACK =
   "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif";
 
 /**
+ * Okul adını karşılaştırma için sadeleştirir: küçük harf, tek boşluk, noktalama yok.
+ * "Atatürk Mesleki ve Teknik Anadolu Lisesi" bu eşleşmeye girmez.
+ */
+function normalizeSchool(value: string): string {
+  return value
+    .toLocaleLowerCase("tr")
+    .replace(/[.,]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** Yalnızca tam adı "Atatürk Lisesi" olan öğrenciler için true döner. */
+export function isAtaturkLisesi(school?: string): boolean {
+  if (!school) return false;
+  return normalizeSchool(school) === normalizeSchool("Atatürk Lisesi");
+}
+
+/** Rolün kısa adı: konu satırı ve başlıkta kullanılır. */
+export function roleShortName(applicantType: string): "Delege" | "Chair" | "Admin" {
+  if (applicantType === "chair") return "Chair";
+  if (applicantType === "admin") return "Admin";
+  return "Delege";
+}
+
+/**
  * Karar E-postası Şablonu (Kabul veya Red)
  */
 export function renderDecisionHtml({
@@ -124,12 +149,14 @@ export function renderDecisionHtml({
   applicantType,
   decision,
   assignedCommittee,
+  school,
   customNote,
 }: {
   name: string;
   applicantType: string;
   decision: "kabul" | "red";
   assignedCommittee?: string;
+  school?: string;
   customNote?: string;
 }) {
   const isAccepted = decision === "kabul";
@@ -143,16 +170,17 @@ export function renderDecisionHtml({
 
   const safeName = escapeHtml(name || "");
   const accent = isAccepted ? theme.gold : theme.neutral;
+  const shortRole = roleShortName(applicantType);
 
   const badgeText = isAccepted ? "Başvuru kabul edildi" : "Değerlendirme sonucu";
   const headingText = isAccepted
     ? "Başvurunuz kabul edildi"
-    : "Başvurunuz sonuçlandı";
+    : `${shortRole} başvurunuz reddedildi`;
   const preheader = isAccepted
     ? `ALÇAL'27 ${roleName} başvurunuz kabul edildi.${
         assignedCommittee ? " Komite atamanız e-postada." : ""
       }`
-    : "ALÇAL'27 başvuru değerlendirme sonucu.";
+    : `ALÇAL'27 ${shortRole} başvurunuz reddedildi.`;
 
   const committeeDisplay = assignedCommittee
     ? escapeHtml(getCommitteeName(assignedCommittee))
@@ -184,32 +212,84 @@ export function renderDecisionHtml({
   const paragraph = (html: string, last = false) =>
     `<p style="margin:0 0 ${last ? 0 : 16}px;font-size:14px;line-height:1.8;color:${theme.text};">${html}</p>`;
 
+  /**
+   * Atatürk Lisesi öğrencileri ücreti elden verir, IBAN gönderilmez.
+   * Diğer okullar için IBAN ve açıklama kuralları gönderilir.
+   */
+  const ataturkStudent = isAtaturkLisesi(school);
+
+  const paymentRows = ataturkStudent
+    ? ""
+    : `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:12px 0 0;background-color:${theme.background};border:1px solid ${theme.border};border-radius:6px;">
+        <tr>
+          <td style="padding:10px 14px;font-size:10.5px;font-weight:600;letter-spacing:0.16em;text-transform:uppercase;color:${theme.muted};border-bottom:1px solid ${theme.border};">Hesap adı</td>
+          <td align="right" style="padding:10px 14px;font-size:13px;color:${theme.heading};border-bottom:1px solid ${theme.border};">Atatürk Lisesi Okul Aile Birliği Başkanlığı</td>
+        </tr>
+        <tr>
+          <td style="padding:10px 14px;font-size:10.5px;font-weight:600;letter-spacing:0.16em;text-transform:uppercase;color:${theme.muted};">IBAN</td>
+          <td align="right" style="padding:10px 14px;font-size:13px;font-weight:600;color:${theme.heading};letter-spacing:0.04em;">TR51 0001 2001 2580 0016 1000 32</td>
+        </tr>
+      </table>`;
+
+  const paymentHtml = `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 20px;background-color:${theme.inset};border:1px solid ${theme.border};border-radius:6px;">
+      <tr>
+        <td style="padding:14px 16px 0;font-size:10.5px;font-weight:600;letter-spacing:0.16em;text-transform:uppercase;color:${theme.muted};">Katılım ödemesi</td>
+      </tr>
+      <tr>
+        <td style="padding:8px 16px 16px;">
+          <p style="margin:0;font-size:13.5px;line-height:1.8;color:${theme.text};">${
+            ataturkStudent
+              ? `Katılım ücreti <strong style="color:${theme.heading};font-weight:600;">2.500 TL</strong>'dir. Ödemenizi <strong style="color:${theme.heading};font-weight:600;">5 iş günü</strong> içinde Atatürk Lisesi'nde <strong style="color:${theme.heading};font-weight:600;">Ceylin İmdat</strong>'a elden ulaştırmanız beklenmektedir.`
+              : `Aşağıdaki IBAN, Atatürk Lisesi Okul Aile Birliği Başkanlığına aittir. Katılım ücreti <strong style="color:${theme.heading};font-weight:600;">2.500 TL</strong>'dir. Ödemenizi <strong style="color:${theme.heading};font-weight:600;">5 iş günü</strong> içinde bu hesaba göndermeniz beklenmektedir.`
+          }</p>
+          ${paymentRows}
+          <p style="margin:12px 0 0;font-size:13px;line-height:1.75;color:${theme.muted};">Ödeme belirtilen süre içinde yapılmazsa başvurunuz iptal edilir.</p>
+          ${
+            ataturkStudent
+              ? ""
+              : `<p style="margin:12px 0 0;font-size:13px;line-height:1.75;color:${theme.text};"><strong style="color:${theme.heading};font-weight:600;">ÖNEMLİ:</strong> Havale/EFT açıklamasına "Adınız Soyadınız - T.C. Kimlik Numaranız - Bağış" yazın. Örnek: "Ali Yılmaz, 12345678901, Bağış". Bilgiler eksik veya yanlış olursa ödemenin kime ait olduğu bulunamaz ve başvurunuz geçersiz sayılabilir.</p>
+          <p style="margin:10px 0 0;font-size:13px;line-height:1.75;color:${theme.text};">Ödemenizi tamamladıktan sonra dekontu <a href="mailto:${CONTACT_EMAIL}" style="color:${theme.gold};text-decoration:none;">${CONTACT_EMAIL}</a> adresine gönderin.</p>`
+          }
+        </td>
+      </tr>
+    </table>`;
+
   const bodyContent = isAccepted
     ? `
       ${paragraph(`Sayın <strong style="color:${theme.heading};font-weight:600;">${safeName}</strong>,`)}
       ${paragraph(
         `<strong style="color:${theme.heading};font-weight:600;">ALÇAL'27 (Atatürk Lisesi Çalıştayı 2027)</strong> için yaptığınız <strong style="color:${theme.heading};font-weight:600;">${escapeHtml(
           roleName
-        )}</strong> başvurusu Akademi ve Organizasyon Kurulumuz tarafından değerlendirildi ve kabul edildi.`
+        )}</strong> başvurusunun <strong style="color:${theme.heading};font-weight:600;">kabul edildiğini</strong> bildirmekten mutluluk duyarız. Gösterdiğiniz ilgi için teşekkür eder, sizi aramızda görmekten memnuniyet duyarız.`
       )}
       ${assignedHtml}
-      ${paragraph(
-        "Etkinlik süreci, oturum saatleri, çalışma kılavuzları (study guide) ve katılımcı bilgilendirme rehberimiz ilerleyen günlerde e-posta ve resmî duyuru kanallarımız üzerinden paylaşılacak."
-      )}
+      ${paymentHtml}
       ${customNoteHtml}
       ${paragraph(
-        "Sizi aramızda görmekten mutluluk duyuyoruz. Verimli ve ilham dolu bir çalıştay geçirmek dileğiyle.",
+        "Çalıştay programı, komite bilgileri ve diğer ayrıntılar önümüzdeki günlerde sizinle paylaşılacaktır. Güncellemelerden haberdar olmak için e-postanızı düzenli olarak kontrol ediniz."
+      )}
+      ${paragraph(
+        "Bir kez daha tebrik eder, çalıştayda sizi görmeyi sabırsızlıkla bekleriz.",
         true
       )}
     `
     : `
       ${paragraph(`Sayın <strong style="color:${theme.heading};font-weight:600;">${safeName}</strong>,`)}
       ${paragraph(
-        `<strong style="color:${theme.heading};font-weight:600;">ALÇAL'27 (Atatürk Lisesi Çalıştayı 2027)</strong> için gösterdiğiniz ilgi ve kıymetli başvurunuz için teşekkür ederiz.`
+        `<strong style="color:${theme.heading};font-weight:600;">ALÇAL'27 (Atatürk Lisesi Çalıştayı 2027)</strong> için yaptığınız <strong style="color:${theme.heading};font-weight:600;">${escapeHtml(
+          roleName
+        )}</strong> başvurusu Akademi ve Organizasyon Kurulumuz tarafından değerlendirildi.`
       )}
       ${paragraph(
         "Bu yılki kontenjanlarımız ve komite kapasitelerimiz sınırlı olduğu için başvurunuzu bu dönem olumlu olarak sonuçlandıramadığımızı bildirmek isteriz."
       )}
+      ${
+        applicantType === "chair"
+          ? paragraph(
+              `Chair başvurunuz olumlu sonuçlanmadı; ancak delege olarak aramızda yer almak isterseniz <a href="mailto:${CONTACT_EMAIL}" style="color:${theme.gold};text-decoration:none;">${CONTACT_EMAIL}</a> adresinden bize ulaşabilirsiniz.`
+            )
+          : ""
+      }
       ${customNoteHtml}
       ${paragraph(
         "Akademik ve kişisel yolculuğunuzda başarılar diler, gelecekteki çalışmalarımızda sizi tekrar aramızda görmekten mutluluk duyarız.",

@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { renderDecisionHtml, sendEmail } from "@/lib/mail";
+import { renderDecisionHtml, roleShortName, sendEmail } from "@/lib/mail";
 
 export async function POST(req: Request) {
   try {
@@ -10,6 +10,7 @@ export async function POST(req: Request) {
       applicantType = "delege",
       decision,
       assignedCommittee,
+      school,
       customNote,
     } = body;
 
@@ -32,13 +33,14 @@ export async function POST(req: Request) {
       applicantType,
       decision,
       assignedCommittee,
+      school,
       customNote,
     });
 
     const isAccepted = decision === "kabul";
     const subject = isAccepted
       ? `Tebrikler! ALÇAL'27 Başvurunuz Kabul Edildi — ${name}`
-      : `ALÇAL'27 Başvuru Değerlendirme Sonucu — ${name}`;
+      : `ALÇAL'27 ${roleShortName(applicantType)} Başvurunuz Reddedildi — ${name}`;
 
     const result = await sendEmail({
       to: email,

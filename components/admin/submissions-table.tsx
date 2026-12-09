@@ -329,6 +329,7 @@ export function SubmissionsTable<T extends Row>({
           name,
           email,
           applicantType: String(selectedRow.applicantType || "delege"),
+          school: String(selectedRow.school || ""),
           decision: emailDecisionType,
           assignedCommittee:
             emailDecisionType === "kabul" ? emailAssignedCommittee : undefined,
@@ -435,6 +436,7 @@ export function SubmissionsTable<T extends Row>({
             name,
             email,
             applicantType: String(row.applicantType || "delege"),
+            school: String(row.school || ""),
             decision,
             assignedCommittee: committee,
             customNote: bulkNote.trim(),
@@ -3423,7 +3425,7 @@ export function SubmissionsTable<T extends Row>({
               >
                 {emailDecisionType === "kabul"
                   ? `Sayın ${String(selectedRow.name || "")} adlı adaya resmî ALÇAL'27 kabul ve tebrik mektubu iletilecektir.`
-                  : `Sayın ${String(selectedRow.name || "")} adlı adaya nazik bir ret ve teşekkür mektubu iletilecektir.`}
+                  : `Sayın ${String(selectedRow.name || "")} adlı adaya ${getApplicantType(selectedRow) === "chair" ? "Chair" : getApplicantType(selectedRow) === "admin" ? "Admin" : "Delege"} başvurusunun reddedildiğini bildiren e-posta iletilecektir.`}
               </div>
 
               {emailDecisionType === "kabul" &&
