@@ -358,8 +358,11 @@ export function SubmissionsTable<T extends Row>({
             String(selectedRow.schoolOther || ""),
           ),
           decision: emailDecisionType,
+          // Admin başvurusunda komite yok; mailde komite kutusu çıkmamalı.
           assignedCommittee:
-            emailDecisionType === "kabul" ? emailAssignedCommittee : undefined,
+            emailDecisionType === "kabul" && getApplicantType(selectedRow) !== "admin"
+              ? emailAssignedCommittee
+              : undefined,
           customNote: emailCustomNote.trim(),
         }),
       });

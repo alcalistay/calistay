@@ -181,9 +181,9 @@ export function renderDecisionHtml({
 
   const hr = `<div style="height:1px;background-color:${theme.border};margin:26px 0;font-size:0;line-height:1px;">&nbsp;</div>`;
 
-  /** Komite ataması: site kartı gibi yüzey + büyük komite adı. */
+  /** Komite ataması: site kartı gibi yüzey + büyük komite adı. Admin için komite yok. */
   const assignedHtml =
-    isAccepted && committeeDisplay
+    isAccepted && applicantType !== "admin" && committeeDisplay
       ? `<div style="margin:4px 0 20px;padding:20px 22px;background-color:${theme.surface};border:1px solid ${theme.border};border-radius:10px;">
           ${kicker("Atandığınız komite")}
           <div style="font-size:26px;line-height:1.25;font-weight:600;letter-spacing:-0.01em;color:${theme.ink};">${committeeDisplay}</div>
