@@ -257,6 +257,8 @@ export function SubmissionsTable<T extends Row>({
   const [emailDecisionType, setEmailDecisionType] = useState<"kabul" | "red">("kabul");
   const [emailAssignedCommittee, setEmailAssignedCommittee] = useState("");
   const [emailCustomNote, setEmailCustomNote] = useState("");
+  /** Mail penceresindeki alıcı adresi; yanlış yazılmışsa buradan düzeltilir. */
+  const [emailRecipient, setEmailRecipient] = useState("");
   const [emailSending, setEmailSending] = useState(false);
 
   // Toplu Karar E-postası: kabul ve red ayrı düğmelerden, ayrı ayrı başlatılır.
@@ -266,6 +268,8 @@ export function SubmissionsTable<T extends Row>({
   const [bulkRowNotes, setBulkRowNotes] = useState<Record<string, string>>({});
   /** Not kutusu açık olan aday. */
   const [bulkNoteRowId, setBulkNoteRowId] = useState<string | null>(null);
+  /** Toplu gönderimde düzeltilen e-posta adresleri: yanlış yazılmış maili düzeltmek için. */
+  const [bulkRowEmails, setBulkRowEmails] = useState<Record<string, string>>({});
   const [bulkRunning, setBulkRunning] = useState(false);
   const [bulkConfirmed, setBulkConfirmed] = useState(false);
   /** Yalnızca Atatürk Lisesi öğrencilerine gönderim: ücret elden verilir. */
@@ -308,6 +312,7 @@ export function SubmissionsTable<T extends Row>({
     setBulkNote("");
     setBulkRowNotes({});
     setBulkNoteRowId(null);
+    setBulkRowEmails({});
     setBulkConfirmed(false);
     setBulkOnlyAtaturk(false);
     setBulkSelected(null);
@@ -335,6 +340,7 @@ export function SubmissionsTable<T extends Row>({
   function openEmailModal(type: "kabul" | "red") {
     if (!selectedRow) return;
     setEmailOnly(false);
+    setEmailRecipient(String(selectedRow.email || ""));
     setEmailDecisionType(type);
     const choices = getRowChoices(selectedRow);
     setEmailAssignedCommittee(
@@ -349,6 +355,7 @@ export function SubmissionsTable<T extends Row>({
     const choices = getRowChoices(row);
     setSelectedRow(row);
     setEmailOnly(true);
+    setEmailRecipient(String(row.email || ""));
     setEmailDecisionType(type);
     setEmailAssignedCommittee(String(row.assignedCommittee || choices[0] || "hukuk"));
     setEmailCustomNote("");
@@ -366,7 +373,7 @@ export function SubmissionsTable<T extends Row>({
 
   async function handleSendDecisionEmail() {
     if (!selectedRow) return;
-    const email = String(selectedRow.email || "");
+    const email = emailRecipient.trim();
     const name = String(selectedRow.name || selectedRow.person || "");
     if (!email) {
       toast.error("Adayın kayıtlı e-posta adresi bulunamadı.");
@@ -405,6 +412,10 @@ export function SubmissionsTable<T extends Row>({
       const db = getDb();
       if (db) {
         const updateData: Record<string, unknown> = {
+          // Düzeltilen adres mailden sonra kayda da yazılır.
+          ...(email && email !== String(selectedRow.email || "")
+            ? { email }
+            : {}),
           decisionEmailSent: true,
           decisionEmailType: emailDecisionType,
           decisionEmailSentAt: new Date().toISOString(),
@@ -421,6 +432,7 @@ export function SubmissionsTable<T extends Row>({
           if (!prev) return null;
           const next = {
             ...prev,
+            ...(email ? { email } : {}),
             decisionEmailSent: true,
             decisionEmailType: emailDecisionType,
             decisionEmailSentAt: updateData.decisionEmailSentAt,
@@ -478,7 +490,9 @@ export function SubmissionsTable<T extends Row>({
       if (bulkCancelRef.current) break;
 
       const row = targets[i];
-      const email = String(row.email || "");
+      const email = (bulkRowEmails[row.id] ?? String(row.email ?? "")).trim();
+      const emailChanged =
+        Boolean(email) && email !== String(row.email ?? "");
       const name = String(row.name || row.person || "");
       const choices = getRowChoices(row);
       const isRowAdmin = getApplicantType(row) === "admin";
@@ -523,6 +537,8 @@ export function SubmissionsTable<T extends Row>({
         } else {
           if (db) {
             const updateData: Record<string, unknown> = {
+              // Düzeltilen adres mailden sonra kayda da yazılır.
+              ...(emailChanged ? { email } : {}),
               decisionEmailSent: true,
               decisionEmailType: decision,
               decisionEmailSentAt: new Date().toISOString(),
@@ -530,6 +546,11 @@ export function SubmissionsTable<T extends Row>({
             };
             if (committee) updateData.assignedCommittee = committee;
             await updateDoc(doc(db, path, row.id), updateData);
+          }
+          if (emailChanged) {
+            setRows((prev) =>
+              prev.map((r) => (r.id === row.id ? ({ ...r, email } as T) : r)),
+            );
           }
           sent++;
         }
@@ -563,7 +584,7 @@ export function SubmissionsTable<T extends Row>({
   /** Gmail Web Taslağı Olarak Açma */
   function openInGmail() {
     if (!selectedRow) return;
-    const email = String(selectedRow.email || "");
+    const email = emailRecipient.trim();
     const name = String(selectedRow.name || selectedRow.person || "");
     const roleName =
       String(selectedRow.applicantType).toLowerCase() === "chair"
@@ -611,11 +632,15 @@ export function SubmissionsTable<T extends Row>({
       } else if (emailDecisionType === "red") {
         updateData.assignedCommittee = deleteField();
       }
+      if (email && email !== String(selectedRow.email || "")) {
+        updateData.email = email;
+      }
       updateDoc(doc(db, path, selectedRow.id), updateData);
       setSelectedRow((prev) => {
         if (!prev) return null;
         const next = {
           ...prev,
+          ...(email ? { email } : {}),
           decisionEmailSent: true,
           decisionEmailType: emailDecisionType,
           decisionEmailSentAt: updateData.decisionEmailSentAt,
@@ -2901,7 +2926,26 @@ export function SubmissionsTable<T extends Row>({
                                   {String(row.name ?? row.person ?? "İsimsiz")}
                                 </span>
                                 {" · "}
-                                <span className="break-all">{String(row.email)}</span>
+                                <input
+                                  type="text"
+                                  value={bulkRowEmails[row.id] ?? String(row.email ?? "")}
+                                  onChange={(e) =>
+                                    setBulkRowEmails((prev) => ({
+                                      ...prev,
+                                      [row.id]: e.target.value,
+                                    }))
+                                  }
+                                  disabled={bulkRunning}
+                                  spellCheck={false}
+                                  title="Yanlış yazılmışsa düzelt: mail bu adrese gider ve kayda yazılır."
+                                  className={cn(
+                                    "block w-full min-w-0 rounded border border-transparent bg-transparent px-1 py-0.5 text-[12px] break-all outline-none hover:border-border focus:border-accent",
+                                    bulkRowEmails[row.id] !== undefined &&
+                                      bulkRowEmails[row.id] !== String(row.email ?? "")
+                                      ? "text-amber-400"
+                                      : "text-muted-foreground",
+                                  )}
+                                />
                                 {bulkDecision === "kabul" && (
                                   <span className="ml-1.5 text-emerald-400">
                                     ({getAcceptedCommitteeLabel(row)})
@@ -2958,6 +3002,8 @@ export function SubmissionsTable<T extends Row>({
                     kez mail gitmez.
                     {bulkDecision === "kabul" &&
                       " Kabul mailinde her adayın kabul edildiği komite kullanılır."}
+                    {" "}E-posta adresi yanlış yazılmışsa listede üzerine tıklayıp
+                    düzeltin; mail yeni adrese gider ve kayda yazılır.
                   </p>
                 </div>
 
@@ -3614,7 +3660,7 @@ export function SubmissionsTable<T extends Row>({
                   <p className="text-[12px] text-muted-foreground">
                     Alıcı:{" "}
                     <strong className="text-foreground">
-                      {String(selectedRow.email)}
+                      {emailRecipient || String(selectedRow.email)}
                     </strong>
                   </p>
                 </div>
@@ -3673,6 +3719,29 @@ export function SubmissionsTable<T extends Row>({
                     </select>
                   </div>
                 )}
+
+              <div>
+                <label className="text-[12.5px] font-semibold text-foreground">
+                  Alıcı E-posta:
+                </label>
+                <p className="text-[11.5px] text-muted-foreground">
+                  Aday mailini yanlış yazdıysa buradan düzeltin. Mail bu adrese
+                  gider ve kayda yazılır.
+                </p>
+                <input
+                  type="text"
+                  value={emailRecipient}
+                  onChange={(e) => setEmailRecipient(e.target.value)}
+                  disabled={emailSending}
+                  spellCheck={false}
+                  className={cn(
+                    "mt-1.5 h-9 w-full rounded-lg border border-input bg-white/5 px-2.5 text-[13px] outline-none focus:border-ring",
+                    emailRecipient.trim() !== String(selectedRow.email || "")
+                      ? "text-amber-400"
+                      : "text-foreground",
+                  )}
+                />
+              </div>
 
               <div>
                 <label className="text-[12.5px] font-semibold text-foreground">
