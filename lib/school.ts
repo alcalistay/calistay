@@ -12,12 +12,25 @@ export function normalizeSchool(value: string): string {
 }
 
 /**
- * Yalnızca tam adı "Atatürk Lisesi" olan öğrenciler için true döner.
+ * Bizim okulun kabul edilen yazımları. Aday "Diğer" seçip okulu elle
+ * yazdığında şehir adıyla da girebiliyor; o kayıt da bize ait sayılır.
+ */
+const ATATURK_LISESI_ALIASES = [
+  "Atatürk Lisesi",
+  "Eskişehir Atatürk Lisesi",
+  "Atatürk Lisesi Eskişehir",
+];
+
+/**
+ * Bizim okulun öğrencileri için true döner.
  * "Atatürk Mesleki ve Teknik Anadolu Lisesi" bu eşleşmeye girmez.
  */
 export function isAtaturkLisesi(school?: string): boolean {
   if (!school) return false;
-  return normalizeSchool(school) === normalizeSchool("Atatürk Lisesi");
+  const value = normalizeSchool(school);
+  return ATATURK_LISESI_ALIASES.some(
+    (alias) => normalizeSchool(alias) === value,
+  );
 }
 
 /** "Diğer" seçilmişse yazılan okul adını döndürür. */

@@ -248,6 +248,10 @@ export function SubmissionsTable<T extends Row>({
   const [preferenceFilter, setPreferenceFilter] = useState<PreferenceFilter>("hepsi");
   const [schoolFilter, setSchoolFilter] = useState<string>("hepsi");
   const [roleFilter, setRoleFilter] = useState<"hepsi" | "delege" | "chair" | "admin">("hepsi");
+  /** Karar maili gönderildi / gönderilmedi süzgeci. */
+  const [mailFilter, setMailFilter] = useState<
+    "hepsi" | "gonderildi" | "gonderilmedi"
+  >("hepsi");
   const [sortBy, setSortBy] = useState<SortMode>("date-desc");
   const [viewMode, setViewMode] = useState<"tablo" | "kart">("tablo");
   const [selectedRow, setSelectedRow] = useState<T | null>(null);
@@ -843,6 +847,11 @@ export function SubmissionsTable<T extends Row>({
         if (getRowSchoolKey(row) !== schoolFilter) return false;
       }
 
+      if (mailFilter !== "hepsi") {
+        const sent = Boolean(row.decisionEmailSent);
+        if (mailFilter === "gonderildi" ? !sent : sent) return false;
+      }
+
       if (isDelegate && !matchesCommitteeAndPref(row, committeeFilter, preferenceFilter)) {
         return false;
       }
@@ -887,6 +896,7 @@ export function SubmissionsTable<T extends Row>({
     statusFilter,
     committeeFilter,
     preferenceFilter,
+    mailFilter,
     schoolFilter,
     roleFilter,
     sortBy,
@@ -993,7 +1003,8 @@ export function SubmissionsTable<T extends Row>({
       committeeFilter !== "hepsi" ||
       preferenceFilter !== "hepsi" ||
       schoolFilter !== "hepsi" ||
-      roleFilter !== "hepsi",
+      roleFilter !== "hepsi" ||
+      mailFilter !== "hepsi",
   );
 
   function clearAllFilters() {
@@ -1003,6 +1014,7 @@ export function SubmissionsTable<T extends Row>({
     setPreferenceFilter("hepsi");
     setSchoolFilter("hepsi");
     setRoleFilter("hepsi");
+    setMailFilter("hepsi");
   }
 
   async function acceptWithCommittee(row: T, committeeId: string) {
@@ -1720,6 +1732,42 @@ export function SubmissionsTable<T extends Row>({
                 })}
               </div>
             )}
+
+            {/* Karar Maili Filtresi (Gönderilenler / Gönderilmeyenler) */}
+            <div className="inline-flex rounded-lg border border-border bg-white/[0.03] p-1">
+              {(
+                [
+                  { id: "hepsi", label: "Tüm Mailler" },
+                  { id: "gonderildi", label: "Gönderilenler" },
+                  { id: "gonderilmedi", label: "Gönderilmeyenler" },
+                ] as const
+              ).map((m) => {
+                const count =
+                  m.id === "hepsi"
+                    ? rows.length
+                    : rows.filter((r) =>
+                        m.id === "gonderildi"
+                          ? Boolean(r.decisionEmailSent)
+                          : !r.decisionEmailSent,
+                      ).length;
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => setMailFilter(m.id)}
+                    className={cn(
+                      "rounded-md px-3 py-1.5 text-[12px] font-medium transition-colors",
+                      mailFilter === m.id
+                        ? "bg-accent/20 text-accent shadow-sm"
+                        : "text-muted-foreground hover:text-foreground",
+                    )}
+                  >
+                    {m.label}
+                    <span className="ml-1.5 opacity-60">({count})</span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
           {/* Görünüm Değiştirici (Tablo / Kart) */}
