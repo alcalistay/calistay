@@ -272,8 +272,11 @@ export function SubmissionsTable<T extends Row>({
   const [bulkRowEmails, setBulkRowEmails] = useState<Record<string, string>>({});
   const [bulkRunning, setBulkRunning] = useState(false);
   const [bulkConfirmed, setBulkConfirmed] = useState(false);
-  /** Yalnızca Atatürk Lisesi öğrencilerine gönderim: ücret elden verilir. */
-  const [bulkOnlyAtaturk, setBulkOnlyAtaturk] = useState(false);
+  /**
+   * Toplu mailde okul süzgeci: "all" = tüm okullar, "other" = Atatürk Lisesi
+   * dışındaki okullar, aksi hâlde seçilen okulun adı.
+   */
+  const [bulkSchoolFilter, setBulkSchoolFilter] = useState("all");
   /** Toplu gönderimde seçilen adaylar. null = listedeki herkes seçili. */
   const [bulkSelected, setBulkSelected] = useState<Set<string> | null>(null);
   const [bulkProgress, setBulkProgress] = useState({
@@ -314,7 +317,7 @@ export function SubmissionsTable<T extends Row>({
     setBulkNoteRowId(null);
     setBulkRowEmails({});
     setBulkConfirmed(false);
-    setBulkOnlyAtaturk(false);
+    setBulkSchoolFilter("all");
     setBulkSelected(null);
     setBulkProgress({ total: 0, done: 0, sent: 0, failed: 0 });
   }
@@ -898,18 +901,39 @@ export function SubmissionsTable<T extends Row>({
   );
 
   const bulkQueueForDecision = bulkDecision ? bulkQueue[bulkDecision] : [];
-  /** Listede gösterilen uygun adaylar. */
-  const bulkCandidates =
-    bulkDecision === "kabul" && bulkOnlyAtaturk
-      ? bulkQueueForDecision.filter((row) =>
-          isAtaturkLisesi(
-            resolveSchoolName(
-              String(row.school ?? ""),
-              String(row.schoolOther ?? ""),
-            ),
-          ),
-        )
-      : bulkQueueForDecision;
+
+  /** Satırın okul adı; "Diğer" seçildiyse yazılan ad kullanılır. */
+  function bulkRowSchool(row: T): string {
+    return (
+      resolveSchoolName(String(row.school ?? ""), String(row.schoolOther ?? "")) ||
+      "Okul belirtilmemiş"
+    );
+  }
+
+  /** Listede okul okul gruplama: her okulun kaç adayı var. */
+  const bulkSchoolGroups = (() => {
+    const map = new Map<string, number>();
+    for (const row of bulkQueueForDecision) {
+      const name = bulkRowSchool(row);
+      map.set(name, (map.get(name) ?? 0) + 1);
+    }
+    return [...map.entries()]
+      .map(([name, count]) => ({ name, count }))
+      .sort((a, b) => a.name.localeCompare(b.name, "tr"));
+  })();
+
+  /** Atatürk Lisesi dışındaki okulların aday sayısı. */
+  const bulkOtherCount = bulkQueueForDecision.filter(
+    (row) => !isAtaturkLisesi(bulkRowSchool(row)),
+  ).length;
+
+  /** Okul süzgecine uyan adaylar. */
+  const bulkCandidates = bulkQueueForDecision.filter((row) => {
+    if (bulkSchoolFilter === "all") return true;
+    const name = bulkRowSchool(row);
+    if (bulkSchoolFilter === "other") return !isAtaturkLisesi(name);
+    return name === bulkSchoolFilter;
+  });
   /** Gerçekten mail gidecek adaylar: seçim yoksa uygun adayların tümü. */
   const bulkTargets =
     bulkSelected === null
@@ -2898,6 +2922,43 @@ export function SubmissionsTable<T extends Row>({
                       </span>
                     </div>
                   )}
+                  {bulkSchoolGroups.length > 0 && (
+                    <div className="mt-2 border-t border-border pt-2">
+                      <label className="block text-[11px] font-medium text-muted-foreground">
+                        Okul
+                      </label>
+                      <select
+                        value={bulkSchoolFilter}
+                        onChange={(e) => {
+                          setBulkSchoolFilter(e.target.value);
+                          setBulkSelected(null);
+                          setBulkConfirmed(false);
+                        }}
+                        disabled={bulkRunning}
+                        className="mt-1 h-8 w-full rounded-lg border border-input bg-white/5 px-2 text-[12px] [color-scheme:dark] outline-none focus:border-accent"
+                      >
+                        <option value="all">
+                          Tüm okullar ({bulkQueueForDecision.length})
+                        </option>
+                        <option value="other">
+                          Atatürk Lisesi hariç diğer okullar ({bulkOtherCount})
+                        </option>
+                        {bulkSchoolGroups.map((group) => (
+                          <option key={group.name} value={group.name}>
+                            {group.name} ({group.count})
+                          </option>
+                        ))}
+                      </select>
+                      {bulkSchoolFilter !== "all" &&
+                        bulkSchoolFilter !== "other" && (
+                          <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
+                            {isAtaturkLisesi(bulkSchoolFilter)
+                              ? "Bu grupta ücret 12 / F sınıfından Ceylin İmdat'a teslim edilir, IBAN gönderilmez."
+                              : "Bu grupta ödeme için IBAN ve havale açıklaması gönderilir."}
+                          </p>
+                        )}
+                    </div>
+                  )}
                   {bulkCandidates.length > 0 && (
                     <ul className="mt-2 max-h-48 space-y-1 overflow-y-auto border-t border-border pt-2">
                       {bulkCandidates.map((row) => {
@@ -2946,9 +3007,12 @@ export function SubmissionsTable<T extends Row>({
                                       : "text-muted-foreground",
                                   )}
                                 />
+                                <span className="block truncate text-[11px] text-muted-foreground/80">
+                                  {bulkRowSchool(row)}
+                                </span>
                                 {bulkDecision === "kabul" && (
-                                  <span className="ml-1.5 text-emerald-400">
-                                    ({getAcceptedCommitteeLabel(row)})
+                                  <span className="block text-[11px] text-emerald-400">
+                                    {getAcceptedCommitteeLabel(row)}
                                   </span>
                                 )}
                               </span>
@@ -3002,34 +3066,14 @@ export function SubmissionsTable<T extends Row>({
                     kez mail gitmez.
                     {bulkDecision === "kabul" &&
                       " Kabul mailinde her adayın kabul edildiği komite kullanılır."}
-                    {" "}E-posta adresi yanlış yazılmışsa listede üzerine tıklayıp
-                    düzeltin; mail yeni adrese gider ve kayda yazılır.
+                    {" "}Okul süzgeciyle tek bir okula veya Atatürk Lisesi
+                    dışındaki okullara gönderebilirsin. E-posta adresi yanlış
+                    yazılmışsa listede üzerine tıklayıp düzeltin; mail yeni
+                    adrese gider ve kayda yazılır.
                   </p>
                 </div>
 
-                {bulkDecision === "kabul" && (
-                  <label className="mt-3 flex items-start gap-2 rounded-lg border border-border bg-white/[0.02] p-3 text-[12px] leading-relaxed text-muted-foreground">
-                    <input
-                      type="checkbox"
-                      checked={bulkOnlyAtaturk}
-                      onChange={(e) => {
-                        setBulkOnlyAtaturk(e.target.checked);
-                        setBulkSelected(null);
-                        setBulkConfirmed(false);
-                      }}
-                      disabled={bulkRunning}
-                      className="mt-0.5 size-3.5 accent-amber-500"
-                    />
-                    <span>
-                      <span className="font-medium text-foreground">
-                        Yalnızca Atatürk Lisesi
-                      </span>
-                      <br />
-                      Bu grupta ücret Ceylin İmdat&apos;a elden verilir, IBAN
-                      gönderilmez.
-                    </span>
-                  </label>
-                )}
+
 
                 <label className="mt-3 block text-[12px] font-medium text-muted-foreground">
                   Ortak not (isteğe bağlı)
