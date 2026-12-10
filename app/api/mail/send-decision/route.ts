@@ -13,6 +13,7 @@ export async function POST(req: Request) {
       school,
       customNote,
       showPayment,
+      stage,
     } = body;
 
     if (!name || !email || !decision) {
@@ -37,12 +38,17 @@ export async function POST(req: Request) {
       school,
       customNote,
       showPayment: showPayment !== false,
+      stage: stage === "mulakat" ? "mulakat" : undefined,
     });
 
     const isAccepted = decision === "kabul";
-    const subject = isAccepted
-      ? `Tebrikler! ALÇAL'27 Başvurunuz Kabul Edildi — ${name}`
-      : `ALÇAL'27 ${roleShortName(applicantType)} Başvurunuz Reddedildi — ${name}`;
+    /** Chair kabulünde mülakat daveti gider; konu satırı da ona göre yazılır. */
+    const subject =
+      isAccepted && applicantType === "chair"
+        ? `ALÇAL'27 Chair Mülakat Daveti — ${name}`
+        : isAccepted
+          ? `Tebrikler! ALÇAL'27 Başvurunuz Kabul Edildi — ${name}`
+          : `ALÇAL'27 ${roleShortName(applicantType)} Başvurunuz Reddedildi — ${name}`;
 
     const result = await sendEmail({
       to: email,

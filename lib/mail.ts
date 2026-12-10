@@ -164,8 +164,12 @@ export function renderDecisionHtml({
   const shortRole = roleShortName(applicantType);
   /** Admin başvurusunda komite yok; metinlerde komiteden söz edilmez. */
   const isAdminApplicant = applicantType === "admin";
-  /** Chair mülakat daveti: kabul ve ödeme bilgisi bu mailde yer almaz. */
-  const isInterview = stage === "mulakat" && applicantType === "chair";
+  /**
+   * Chair akışı mülakatla ilerler: kabul seçilse de chair'a mülakat daveti gider,
+   * kabul ve ödeme bilgisi bu mailde yer almaz.
+   */
+  const isInterview =
+    applicantType === "chair" && (stage === "mulakat" || decision === "kabul");
   /**
    * Komite yalnızca delege mailinde yazılır. Chair ve admin başvurusunda komite
    * panelde seçilip saklanır, ama e-postada yer almaz.
