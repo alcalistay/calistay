@@ -12,6 +12,7 @@ export async function POST(req: Request) {
       assignedCommittee,
       school,
       customNote,
+      showPayment,
     } = body;
 
     if (!name || !email || !decision) {
@@ -35,6 +36,7 @@ export async function POST(req: Request) {
       assignedCommittee,
       school,
       customNote,
+      showPayment: showPayment !== false,
     });
 
     const isAccepted = decision === "kabul";

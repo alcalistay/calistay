@@ -138,6 +138,7 @@ export function renderDecisionHtml({
   school,
   customNote,
   stage,
+  showPayment = true,
 }: {
   name: string;
   applicantType: string;
@@ -147,6 +148,8 @@ export function renderDecisionHtml({
   customNote?: string;
   /** Chair başvurusunda "mulakat": kabul yerine mülakat daveti gönderilir. */
   stage?: "mulakat";
+  /** false ise kabul mailinde katılım ödemesi bölümü hiç çıkmaz. */
+  showPayment?: boolean;
 }) {
   const isAccepted = decision === "kabul";
 
@@ -216,7 +219,9 @@ export function renderDecisionHtml({
    */
   const ataturkStudent = isAtaturkLisesi(school);
 
-  const paymentHtml = ataturkStudent
+  const paymentHtml = !showPayment
+    ? ""
+    : ataturkStudent
     ? `${hr}
       ${kicker("Katılım ödemesi")}
       ${paragraph(

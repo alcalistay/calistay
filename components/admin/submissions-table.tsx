@@ -268,6 +268,8 @@ export function SubmissionsTable<T extends Row>({
   const [emailDecisionType, setEmailDecisionType] = useState<"kabul" | "red">("kabul");
   const [emailAssignedCommittee, setEmailAssignedCommittee] = useState("");
   const [emailCustomNote, setEmailCustomNote] = useState("");
+  /** Kabul mailinde ödeme bölümü (IBAN / teslim) gönderilsin mi. */
+  const [emailShowPayment, setEmailShowPayment] = useState(true);
   /** Mail penceresindeki alıcı adresi; yanlış yazılmışsa buradan düzeltilir. */
   const [emailRecipient, setEmailRecipient] = useState("");
   const [emailSending, setEmailSending] = useState(false);
@@ -366,6 +368,7 @@ export function SubmissionsTable<T extends Row>({
       String(selectedRow.assignedCommittee || choices[0] || "hukuk"),
     );
     setEmailCustomNote("");
+    setEmailShowPayment(true);
     setEmailModalOpen(true);
   }
 
@@ -378,6 +381,7 @@ export function SubmissionsTable<T extends Row>({
     setEmailDecisionType(type);
     setEmailAssignedCommittee(String(row.assignedCommittee || choices[0] || "hukuk"));
     setEmailCustomNote("");
+    setEmailShowPayment(true);
     setEmailModalOpen(true);
   }
 
@@ -420,6 +424,7 @@ export function SubmissionsTable<T extends Row>({
               ? emailAssignedCommittee
               : undefined,
           customNote: emailCustomNote.trim(),
+          showPayment: emailShowPayment,
         }),
       });
 
@@ -3855,6 +3860,25 @@ export function SubmissionsTable<T extends Row>({
                   ? `Sayın ${String(selectedRow.name || "")} adlı adaya resmî ALÇAL'27 kabul ve tebrik mektubu iletilecektir.`
                   : `Sayın ${String(selectedRow.name || "")} adlı adaya ${getApplicantType(selectedRow) === "chair" ? "Chair" : getApplicantType(selectedRow) === "admin" ? "Admin" : "Delege"} başvurusunun reddedildiğini bildiren e-posta iletilecektir.`}
               </div>
+
+              {emailDecisionType === "kabul" && (
+                <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-border bg-white/[0.02] p-3 text-[12.5px] text-muted-foreground">
+                  <input
+                    type="checkbox"
+                    checked={emailShowPayment}
+                    onChange={(e) => setEmailShowPayment(e.target.checked)}
+                    disabled={emailSending}
+                    className="mt-0.5 size-4 accent-emerald-400"
+                  />
+                  <span>
+                    Katılım ödemesi bilgisi mailde gönderilsin.
+                    <span className="block text-[11.5px] text-muted-foreground/80">
+                      İşareti kaldırırsanız mail yalnızca kabul bilgisini içerir; ücret,
+                      IBAN ve teslim metni çıkmaz.
+                    </span>
+                  </span>
+                </label>
+              )}
 
               {emailDecisionType === "kabul" &&
                 getApplicantType(selectedRow) !== "admin" && (

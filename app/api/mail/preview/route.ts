@@ -22,6 +22,7 @@ export async function GET(req: Request) {
     school: params.get("school") || "Atatürk Lisesi",
     customNote: params.get("note") || undefined,
     stage: params.get("stage") === "mulakat" ? "mulakat" : undefined,
+    showPayment: params.get("payment") !== "0",
   });
 
   return new Response(html, {
