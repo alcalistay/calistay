@@ -156,6 +156,8 @@ export function renderDecisionHtml({
 
   const safeName = escapeHtml(name || "");
   const shortRole = roleShortName(applicantType);
+  /** Admin başvurusunda komite yok; metinlerde komiteden söz edilmez. */
+  const isAdminApplicant = applicantType === "admin";
 
   const headingText = isAccepted
     ? "Başvurunuz kabul edildi"
@@ -243,16 +245,20 @@ export function renderDecisionHtml({
     ? `
       ${paragraph(`Sayın ${safeName},`)}
       ${paragraph(
-        `ALÇAL'27 (Atatürk Lisesi Çalıştayı 2027) için yaptığınız ${escapeHtml(
-          roleName
-        )} başvurusunun kabul edildiğini bildirmekten mutluluk duyarız. Gösterdiğiniz ilgi için teşekkür eder, sizi aramızda görmekten memnuniyet duyarız.`
+        isAdminApplicant
+          ? "ALÇAL'27 (Atatürk Lisesi Çalıştayı 2027) İdari Ekip başvurunuz kabul edildi. Sizi aramızda görmekten mutluluk duyarız."
+          : `ALÇAL'27 (Atatürk Lisesi Çalıştayı 2027) için yaptığınız ${escapeHtml(
+              roleName
+            )} başvurusunun kabul edildiğini bildirmekten mutluluk duyarız. Gösterdiğiniz ilgi için teşekkür eder, sizi aramızda görmekten memnuniyet duyarız.`
       )}
       ${assignedHtml}
       ${paymentHtml}
       ${customNoteHtml}
       ${hr}
       ${paragraph(
-        "Çalıştay programı, komite bilgileri ve diğer ayrıntılar önümüzdeki günlerde sizinle paylaşılacaktır. Güncellemelerden haberdar olmak için e-postanızı düzenli olarak kontrol ediniz."
+        isAdminApplicant
+          ? "Çalıştay programı, görev alanınız ve diğer ayrıntılar önümüzdeki günlerde sizinle paylaşılacaktır. Güncellemelerden haberdar olmak için e-postanızı düzenli olarak kontrol ediniz."
+          : "Çalıştay programı, komite bilgileri ve diğer ayrıntılar önümüzdeki günlerde sizinle paylaşılacaktır. Güncellemelerden haberdar olmak için e-postanızı düzenli olarak kontrol ediniz."
       )}
       ${paragraph("Bir kez daha tebrik eder, çalıştayda sizi görmeyi sabırsızlıkla bekleriz.")}
       ${signature}
