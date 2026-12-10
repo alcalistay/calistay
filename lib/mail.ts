@@ -166,6 +166,11 @@ export function renderDecisionHtml({
   const isAdminApplicant = applicantType === "admin";
   /** Chair mülakat daveti: kabul ve ödeme bilgisi bu mailde yer almaz. */
   const isInterview = stage === "mulakat" && applicantType === "chair";
+  /**
+   * Komite yalnızca delege mailinde yazılır. Chair ve admin başvurusunda komite
+   * panelde seçilip saklanır, ama e-postada yer almaz.
+   */
+  const showsCommittee = applicantType === "delege";
 
   const headingText = isInterview
     ? "Mülakat daveti"
@@ -176,7 +181,7 @@ export function renderDecisionHtml({
     ? "ALÇAL'27 Chair başvurunuz mülakat aşamasına taşındı. Akademi Başkanımız sizinle iletişime geçecek."
     : isAccepted
       ? `ALÇAL'27 ${roleName} başvurunuz kabul edildi.${
-          assignedCommittee ? " Komite atamanız e-postada." : ""
+          showsCommittee && assignedCommittee ? " Komite atamanız e-postada." : ""
         }`
       : `ALÇAL'27 ${shortRole} başvurunuz reddedildi.`;
 
@@ -195,9 +200,9 @@ export function renderDecisionHtml({
 
   const hr = `<div style="height:1px;background-color:${theme.border};margin:26px 0;font-size:0;line-height:1px;">&nbsp;</div>`;
 
-  /** Komite ataması: site kartı gibi yüzey + büyük komite adı. Admin için komite yok. */
+  /** Komite ataması: site kartı gibi yüzey + büyük komite adı. Chair ve admin için komite yok. */
   const assignedHtml =
-    isAccepted && applicantType !== "admin" && committeeDisplay
+    isAccepted && showsCommittee && committeeDisplay
       ? `<div style="margin:4px 0 20px;padding:20px 22px;background-color:${theme.surface};border:1px solid ${theme.border};border-radius:10px;">
           ${kicker("Atandığınız komite")}
           <div style="font-size:26px;line-height:1.25;font-weight:600;letter-spacing:-0.01em;color:${theme.ink};">${committeeDisplay}</div>
@@ -300,7 +305,9 @@ export function renderDecisionHtml({
       ${paragraph(
         isAdminApplicant
           ? "Çalıştay programı, görev alanınız ve diğer ayrıntılar önümüzdeki günlerde sizinle paylaşılacaktır. Güncellemelerden haberdar olmak için e-postanızı düzenli olarak kontrol ediniz."
-          : "Çalıştay programı, komite bilgileri ve diğer ayrıntılar önümüzdeki günlerde sizinle paylaşılacaktır. Güncellemelerden haberdar olmak için e-postanızı düzenli olarak kontrol ediniz."
+          : showsCommittee
+            ? "Çalıştay programı, komite bilgileri ve diğer ayrıntılar önümüzdeki günlerde sizinle paylaşılacaktır. Güncellemelerden haberdar olmak için e-postanızı düzenli olarak kontrol ediniz."
+            : "Çalıştay programı ve diğer ayrıntılar önümüzdeki günlerde sizinle paylaşılacaktır. Güncellemelerden haberdar olmak için e-postanızı düzenli olarak kontrol ediniz."
       )}
       ${paragraph("Bir kez daha tebrik eder, çalıştayda sizi görmeyi sabırsızlıkla bekleriz.")}
       ${signature}
