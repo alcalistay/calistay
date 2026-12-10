@@ -137,6 +137,7 @@ export function renderDecisionHtml({
   assignedCommittee,
   school,
   customNote,
+  stage,
 }: {
   name: string;
   applicantType: string;
@@ -144,6 +145,8 @@ export function renderDecisionHtml({
   assignedCommittee?: string;
   school?: string;
   customNote?: string;
+  /** Chair başvurusunda "mulakat": kabul yerine mülakat daveti gönderilir. */
+  stage?: "mulakat";
 }) {
   const isAccepted = decision === "kabul";
 
@@ -158,15 +161,21 @@ export function renderDecisionHtml({
   const shortRole = roleShortName(applicantType);
   /** Admin başvurusunda komite yok; metinlerde komiteden söz edilmez. */
   const isAdminApplicant = applicantType === "admin";
+  /** Chair mülakat daveti: kabul ve ödeme bilgisi bu mailde yer almaz. */
+  const isInterview = stage === "mulakat" && applicantType === "chair";
 
-  const headingText = isAccepted
-    ? "Başvurunuz kabul edildi"
-    : `${shortRole} başvurunuz reddedildi`;
-  const preheader = isAccepted
-    ? `ALÇAL'27 ${roleName} başvurunuz kabul edildi.${
-        assignedCommittee ? " Komite atamanız e-postada." : ""
-      }`
-    : `ALÇAL'27 ${shortRole} başvurunuz reddedildi.`;
+  const headingText = isInterview
+    ? "Mülakat daveti"
+    : isAccepted
+      ? "Başvurunuz kabul edildi"
+      : `${shortRole} başvurunuz reddedildi`;
+  const preheader = isInterview
+    ? "ALÇAL'27 Chair başvurunuz mülakat aşamasına taşındı. Akademi Başkanımız sizinle iletişime geçecek."
+    : isAccepted
+      ? `ALÇAL'27 ${roleName} başvurunuz kabul edildi.${
+          assignedCommittee ? " Komite atamanız e-postada." : ""
+        }`
+      : `ALÇAL'27 ${shortRole} başvurunuz reddedildi.`;
 
   const committeeDisplay = assignedCommittee
     ? escapeHtml(getCommitteeName(assignedCommittee))
@@ -241,7 +250,35 @@ export function renderDecisionHtml({
 
   const signature = `${paragraph("Saygılarımızla,<br>ALÇAL'27 Organizasyon Ekibi", true)}`;
 
-  const bodyContent = isAccepted
+  /** Mülakat davetinde süreç iki satırlık kart olarak gösterilir. */
+  const interviewCard = `<div style="margin:4px 0 20px;padding:18px 20px;background-color:${theme.surface};border:1px solid ${theme.border};border-radius:10px;text-align:left;">
+        <div style="font-size:12px;line-height:1.7;color:${theme.faint};">Görüşme</div>
+        <div style="font-size:14.5px;font-weight:600;line-height:1.5;color:${theme.ink};">Akademi Başkanımız sizinle iletişime geçecek</div>
+        <div style="margin-top:12px;font-size:12px;line-height:1.7;color:${theme.faint};">Sonuç</div>
+        <div style="font-size:14.5px;font-weight:600;line-height:1.5;color:${theme.ink};">Mülakat sonrası komite atamanız paylaşılacak</div>
+      </div>`;
+
+  const bodyContent = isInterview
+    ? `
+      ${paragraph(`Sayın ${safeName},`)}
+      ${paragraph(
+        `ALÇAL'27 (Atatürk Lisesi Çalıştayı 2027) için yaptığınız ${escapeHtml(
+          roleName
+        )} başvurusu Akademi ve Organizasyon Kurulumuz tarafından değerlendirildi. Başvurunuzu mülakat aşamasına taşımaktan memnuniyet duyarız.`
+      )}
+      ${interviewCard}
+      ${paragraph(
+        "Akademi Başkanımız sizinle en kısa sürede iletişime geçecektir. Görüşme öncesinde e-postanızı ve iletişim bilgilerinizi düzenli olarak kontrol etmenizi rica ederiz."
+      )}
+      ${paragraph(
+        "Mülakatı geçmeniz durumunda komite atamanız ve katılım ödemesi bilgileri ayrıca iletilecektir."
+      )}
+      ${customNoteHtml}
+      ${hr}
+      ${paragraph("Gösterdiğiniz ilgi için teşekkür eder, görüşmede sizi tanımayı sabırsızlıkla bekleriz.")}
+      ${signature}
+    `
+    : isAccepted
     ? `
       ${paragraph(`Sayın ${safeName},`)}
       ${paragraph(

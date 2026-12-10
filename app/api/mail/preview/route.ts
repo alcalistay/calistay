@@ -21,6 +21,7 @@ export async function GET(req: Request) {
     assignedCommittee: params.get("committee") || undefined,
     school: params.get("school") || "Atatürk Lisesi",
     customNote: params.get("note") || undefined,
+    stage: params.get("stage") === "mulakat" ? "mulakat" : undefined,
   });
 
   return new Response(html, {
