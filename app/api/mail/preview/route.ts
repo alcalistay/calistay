@@ -1,4 +1,4 @@
-import { renderDecisionHtml } from "@/lib/mail";
+import { renderCommitteeChangeHtml, renderDecisionHtml } from "@/lib/mail";
 
 /**
  * Mail şablonunu göndermeden önizler. Mail kotası harcanmaz.
@@ -13,6 +13,21 @@ export async function GET(req: Request) {
 
   const params = new URL(req.url).searchParams;
   const decision = params.get("decision") === "red" ? "red" : "kabul";
+
+  // Komite değişikliği şablonu: ?kind=komite&committee=hukuk&from=nato
+  if (params.get("kind") === "komite") {
+    const html = renderCommitteeChangeHtml({
+      name: params.get("name") || "Ceylin İmdat",
+      applicantType: params.get("type") || "delege",
+      previousCommittee: params.get("from") || "nato",
+      newCommittee: params.get("committee") || "hukuk",
+      customNote: params.get("note") || undefined,
+    });
+
+    return new Response(html, {
+      headers: { "Content-Type": "text/html; charset=utf-8" },
+    });
+  }
 
   const html = renderDecisionHtml({
     name: params.get("name") || "Ceylin İmdat",

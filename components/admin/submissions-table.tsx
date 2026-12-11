@@ -265,8 +265,13 @@ export function SubmissionsTable<T extends Row>({
   const [emailModalOpen, setEmailModalOpen] = useState(false);
   /** Mail penceresi satırdan açıldıysa detay profili gösterme. */
   const [emailOnly, setEmailOnly] = useState(false);
-  const [emailDecisionType, setEmailDecisionType] = useState<"kabul" | "red">("kabul");
+  /** "komite": kabul edilmiş delegenin komitesi değişir ve yeni komite bildirilir. */
+  const [emailDecisionType, setEmailDecisionType] = useState<
+    "kabul" | "red" | "komite"
+  >("kabul");
   const [emailAssignedCommittee, setEmailAssignedCommittee] = useState("");
+  /** Komite değişikliği mailinde önceki komite; kartta üstü çizili gösterilir. */
+  const [emailPreviousCommittee, setEmailPreviousCommittee] = useState("")
   const [emailCustomNote, setEmailCustomNote] = useState("");
   /** Kabul mailinde ödeme bölümü (IBAN / teslim) gönderilsin mi. */
   const [emailShowPayment, setEmailShowPayment] = useState(true);
@@ -368,6 +373,7 @@ export function SubmissionsTable<T extends Row>({
       String(selectedRow.assignedCommittee || choices[0] || "hukuk"),
     );
     setEmailCustomNote("");
+    setEmailPreviousCommittee("");
     setEmailShowPayment(true);
     setEmailModalOpen(true);
   }
@@ -380,6 +386,21 @@ export function SubmissionsTable<T extends Row>({
     setEmailRecipient(String(row.email || ""));
     setEmailDecisionType(type);
     setEmailAssignedCommittee(String(row.assignedCommittee || choices[0] || "hukuk"));
+    setEmailCustomNote("");
+    setEmailPreviousCommittee("");
+    setEmailShowPayment(true);
+    setEmailModalOpen(true);
+  }
+
+  /** Kabul edilmiş delegede komite değişikliği maili penceresini açar. */
+  function openEmailCommitteeChange() {
+    if (!selectedRow) return;
+    const current = String(selectedRow.assignedCommittee ?? "");
+    setEmailOnly(false);
+    setEmailRecipient(String(selectedRow.email || ""));
+    setEmailDecisionType("komite");
+    setEmailPreviousCommittee(current);
+    setEmailAssignedCommittee(current);
     setEmailCustomNote("");
     setEmailShowPayment(true);
     setEmailModalOpen(true);
@@ -420,9 +441,11 @@ export function SubmissionsTable<T extends Row>({
           decision: emailDecisionType,
           // Admin başvurusunda komite yok; mailde komite kutusu çıkmamalı.
           assignedCommittee:
-            emailDecisionType === "kabul" && getApplicantType(selectedRow) !== "admin"
+            emailDecisionType !== "red" && getApplicantType(selectedRow) !== "admin"
               ? emailAssignedCommittee
               : undefined,
+          previousCommittee:
+            emailDecisionType === "komite" ? emailPreviousCommittee : undefined,
           customNote: emailCustomNote.trim(),
           showPayment: emailShowPayment,
         }),
@@ -434,26 +457,47 @@ export function SubmissionsTable<T extends Row>({
       }
 
       const db = getDb();
+      const isCommitteeChange = emailDecisionType === "komite";
       if (db) {
-        const updateData: Record<string, unknown> = {
-          // Düzeltilen adres mailden sonra kayda da yazılır.
-          ...(email && email !== String(selectedRow.email || "")
-            ? { email }
-            : {}),
-          decisionEmailSent: true,
-          decisionEmailType: emailDecisionType,
-          decisionEmailSentAt: new Date().toISOString(),
-          status: emailDecisionType,
-        };
-        if (emailDecisionType === "kabul" && emailAssignedCommittee) {
-          updateData.assignedCommittee = emailAssignedCommittee;
-        } else if (emailDecisionType === "red") {
-          updateData.assignedCommittee = deleteField();
+        const updateData: Record<string, unknown> = isCommitteeChange
+          ? {
+              // Karar ve durum değişmez; yalnızca komite ve mail izi güncellenir.
+              ...(email && email !== String(selectedRow.email || "")
+                ? { email }
+                : {}),
+              assignedCommittee: emailAssignedCommittee,
+              committeeChangeEmailSent: true,
+              committeeChangeEmailSentAt: new Date().toISOString(),
+            }
+          : {
+              // Düzeltilen adres mailden sonra kayda da yazılır.
+              ...(email && email !== String(selectedRow.email || "")
+                ? { email }
+                : {}),
+              decisionEmailSent: true,
+              decisionEmailType: emailDecisionType,
+              decisionEmailSentAt: new Date().toISOString(),
+              status: emailDecisionType,
+            };
+        if (!isCommitteeChange) {
+          if (emailDecisionType === "kabul" && emailAssignedCommittee) {
+            updateData.assignedCommittee = emailAssignedCommittee;
+          } else if (emailDecisionType === "red") {
+            updateData.assignedCommittee = deleteField();
+          }
         }
         await updateDoc(doc(db, path, selectedRow.id), updateData);
 
         setSelectedRow((prev) => {
           if (!prev) return null;
+          if (isCommitteeChange) {
+            setDecisionCommittee(emailAssignedCommittee);
+            return {
+              ...prev,
+              ...(email ? { email } : {}),
+              assignedCommittee: emailAssignedCommittee,
+            } as T;
+          }
           const next = {
             ...prev,
             ...(email ? { email } : {}),
@@ -474,9 +518,11 @@ export function SubmissionsTable<T extends Row>({
       }
 
       toast.success(
-        emailDecisionType === "kabul"
-          ? `Kabul e-postası ${name} adlı adaya iletildi!`
-          : `Bilgilendirme e-postası ${name} adlı adaya iletildi!`,
+        isCommitteeChange
+          ? `Komite değişikliği e-postası ${name} adlı adaya iletildi!`
+          : emailDecisionType === "kabul"
+            ? `Kabul e-postası ${name} adlı adaya iletildi!`
+            : `Bilgilendirme e-postası ${name} adlı adaya iletildi!`,
       );
       closeEmailModal();
     } catch (err: unknown) {
@@ -3455,6 +3501,21 @@ export function SubmissionsTable<T extends Row>({
                   </button>
                 </div>
 
+                {Boolean(selectedRow.assignedCommittee) &&
+                  String(selectedRow.assignedCommittee) !== "Admin" && (
+                    <div className="border-t border-border/60 pt-2.5">
+                      <button
+                        type="button"
+                        onClick={openEmailCommitteeChange}
+                        title="Mevcut komiteyi değiştirip delegeye bilgilendirme maili gönder"
+                        className="inline-flex items-center gap-1.5 rounded-md border border-sky-500/40 bg-sky-500/10 px-3 py-1.5 text-[12px] font-semibold text-sky-300 transition-colors hover:bg-sky-500/20"
+                      >
+                        <Mail className="size-3.5" />
+                        Komite Değişikliği Maili
+                      </button>
+                    </div>
+                  )}
+
                 <div className="flex flex-wrap items-center gap-2 border-t border-border/60 pt-2.5">
                   <button
                     type="button"
@@ -3817,7 +3878,9 @@ export function SubmissionsTable<T extends Row>({
                     "grid size-8 place-items-center rounded-lg border",
                     emailDecisionType === "kabul"
                       ? "border-emerald-500/30 bg-emerald-500/15 text-emerald-400"
-                      : "border-rose-500/30 bg-rose-500/15 text-rose-400",
+                      : emailDecisionType === "komite"
+                        ? "border-sky-500/30 bg-sky-500/15 text-sky-400"
+                        : "border-rose-500/30 bg-rose-500/15 text-rose-400",
                   )}
                 >
                   <Mail className="size-4" />
@@ -3826,7 +3889,9 @@ export function SubmissionsTable<T extends Row>({
                   <h3 className="text-base font-bold text-foreground">
                     {emailDecisionType === "kabul"
                       ? "Kabul E-postası Gönderimi"
-                      : "Red / Bilgilendirme E-postası Gönderimi"}
+                      : emailDecisionType === "komite"
+                        ? "Komite Değişikliği E-postası"
+                        : "Red / Bilgilendirme E-postası Gönderimi"}
                   </h3>
                   <p className="text-[12px] text-muted-foreground">
                     Alıcı:{" "}
@@ -3853,12 +3918,16 @@ export function SubmissionsTable<T extends Row>({
                   "rounded-lg border p-3 text-[12.5px] leading-relaxed",
                   emailDecisionType === "kabul"
                     ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
-                    : "border-rose-500/30 bg-rose-500/10 text-rose-300",
+                    : emailDecisionType === "komite"
+                      ? "border-sky-500/30 bg-sky-500/10 text-sky-300"
+                      : "border-rose-500/30 bg-rose-500/10 text-rose-300",
                 )}
               >
                 {emailDecisionType === "kabul"
                   ? `Sayın ${String(selectedRow.name || "")} adlı adaya resmî ALÇAL'27 kabul ve tebrik mektubu iletilecektir.`
-                  : `Sayın ${String(selectedRow.name || "")} adlı adaya ${getApplicantType(selectedRow) === "chair" ? "Chair" : getApplicantType(selectedRow) === "admin" ? "Admin" : "Delege"} başvurusunun reddedildiğini bildiren e-posta iletilecektir.`}
+                  : emailDecisionType === "komite"
+                    ? `Sayın ${String(selectedRow.name || "")} adlı adaya yeni komite atamasını bildiren e-posta iletilecektir. Karar durumu değişmez.`
+                    : `Sayın ${String(selectedRow.name || "")} adlı adaya ${getApplicantType(selectedRow) === "chair" ? "Chair" : getApplicantType(selectedRow) === "admin" ? "Admin" : "Delege"} başvurusunun reddedildiğini bildiren e-posta iletilecektir.`}
               </div>
 
               {emailDecisionType === "kabul" && (
@@ -3880,15 +3949,16 @@ export function SubmissionsTable<T extends Row>({
                 </label>
               )}
 
-              {emailDecisionType === "kabul" &&
+              {(emailDecisionType === "kabul" || emailDecisionType === "komite") &&
                 getApplicantType(selectedRow) !== "admin" && (
                   <div>
                     <label className="text-[12.5px] font-semibold text-foreground">
-                      Atanan Komite:
+                      {emailDecisionType === "komite" ? "Yeni Komite:" : "Atanan Komite:"}
                     </label>
                     <p className="text-[11.5px] text-muted-foreground">
-                      Adayın kabul edildiği komiteyi belirleyiniz (Kabul mektubunda
-                      vurgulanır).
+                      {emailDecisionType === "komite"
+                        ? "Delegenin atanacağı yeni komiteyi seçin. Değişiklik kayda da yazılır, mailde yeni komite duyurulur."
+                        : "Adayın kabul edildiği komiteyi belirleyiniz (Kabul mektubunda vurgulanır)."}
                     </p>
                     <select
                       value={emailAssignedCommittee}
@@ -3962,16 +4032,18 @@ export function SubmissionsTable<T extends Row>({
               </button>
 
               <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  disabled={emailSending}
-                  onClick={openInGmail}
-                  title="Gmail web sayfasında hazır taslak olarak açar ve adayı işaretler"
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-500/10 px-3.5 py-2 text-[12.5px] font-semibold text-sky-400 transition-all hover:bg-sky-500/20"
-                >
-                  <ExternalLink className="size-3.5" />
-                  <span>Gmail ile Aç ve Gönder</span>
-                </button>
+                {emailDecisionType !== "komite" && (
+                  <button
+                    type="button"
+                    disabled={emailSending}
+                    onClick={openInGmail}
+                    title="Gmail web sayfasında hazır taslak olarak açar ve adayı işaretler"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-500/10 px-3.5 py-2 text-[12.5px] font-semibold text-sky-400 transition-all hover:bg-sky-500/20"
+                  >
+                    <ExternalLink className="size-3.5" />
+                    <span>Gmail ile Aç ve Gönder</span>
+                  </button>
+                )}
 
                 <button
                   type="button"
@@ -3981,7 +4053,9 @@ export function SubmissionsTable<T extends Row>({
                     "inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-[12.5px] font-semibold text-white transition-all disabled:opacity-50",
                     emailDecisionType === "kabul"
                       ? "bg-emerald-600 hover:bg-emerald-500"
-                      : "bg-rose-600 hover:bg-rose-500",
+                      : emailDecisionType === "komite"
+                        ? "bg-sky-600 hover:bg-sky-500"
+                        : "bg-rose-600 hover:bg-rose-500",
                   )}
                 >
                   <Send className="size-3.5" />

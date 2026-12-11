@@ -130,6 +130,140 @@ export function roleShortName(applicantType: string): "Delege" | "Chair" | "Admi
 /**
  * Karar E-postası Şablonu (Kabul veya Red)
  */
+/**
+ * Komite değişikliği e-postası: delege kabul edildikten sonra komitesi
+ * değiştiğinde gönderilir. Karar, ödeme ve mülakat bilgisi içermez.
+ */
+export function renderCommitteeChangeHtml({
+  name,
+  applicantType = "delege",
+  previousCommittee,
+  newCommittee,
+  customNote,
+}: {
+  name: string;
+  applicantType?: string;
+  previousCommittee?: string;
+  newCommittee: string;
+  customNote?: string;
+}) {
+  const safeName = escapeHtml(name || "");
+  const roleName =
+    applicantType === "chair"
+      ? "Chair (Komite Başkanı)"
+      : applicantType === "admin"
+        ? "Admin (İdari Ekip)"
+        : "Delege";
+  const newName = escapeHtml(getCommitteeName(newCommittee));
+  const previousName = previousCommittee
+    ? escapeHtml(getCommitteeName(previousCommittee))
+    : "";
+
+  const paragraph = (html: string, last = false) =>
+    `<p style="margin:0 0 ${last ? 0 : 16}px;font-size:15.5px;line-height:1.75;color:${theme.body};">${html}</p>`;
+
+  const kicker = (text: string) =>
+    `<p style="margin:0 0 8px;text-align:center;font-size:11px;font-weight:600;letter-spacing:0.16em;text-transform:uppercase;color:${theme.accent};">${text}</p>`;
+
+  const hr = `<div style="height:1px;background-color:${theme.border};margin:26px 0;font-size:0;line-height:1px;">&nbsp;</div>`;
+
+  const previousHtml = previousName
+    ? `<div style="margin-top:10px;font-size:12px;line-height:1.7;color:${theme.faint};">Önceki komite</div>
+        <div style="font-size:14.5px;line-height:1.6;color:${theme.muted};text-decoration:line-through;">${previousName}</div>`
+    : "";
+
+  const committeeCard = `<div style="margin:4px 0 20px;padding:20px 22px;background-color:${theme.surface};border:1px solid ${theme.border};border-radius:10px;text-align:center;">
+        ${kicker("Yeni komiteniz")}
+        <div style="font-size:26px;line-height:1.25;font-weight:600;letter-spacing:-0.01em;color:${theme.ink};">${newName}</div>
+        ${previousHtml}
+      </div>`;
+
+  const customNoteHtml = customNote
+    ? `<div style="margin:22px 0 0;padding:16px 18px;background-color:${theme.surface};border:1px solid ${theme.border};border-radius:10px;font-size:14.5px;line-height:1.7;color:${theme.body};">
+        <strong style="color:${theme.ink};font-weight:600;">Not:</strong> ${escapeHtml(
+          customNote
+        ).replace(/\n/g, "<br>")}
+      </div>`
+    : "";
+
+  const headingText = "Komite atamanız güncellendi";
+  const preheader = `ALÇAL'27 ${roleName} komite atamanız güncellendi: ${newName}.`;
+
+  const bodyContent = `
+      ${paragraph(`Sayın ${safeName},`)}
+      ${paragraph(
+        `ALÇAL'27 (Atatürk Lisesi Çalıştayı 2027) ${roleName} başvurunuz kapsamındaki komite atamanız güncellendi. Bundan sonraki çalışmalarınızı yeni komitenizle sürdüreceksiniz.`
+      )}
+      ${committeeCard}
+      ${paragraph(
+        "Yeni komitenizin çalışma kılavuzu ve oturum bilgileri önümüzdeki günlerde sizinle paylaşılacaktır. Önceki komiteniz için planlanan hazırlıkları yeni komitenize göre güncellemenizi rica ederiz."
+      )}
+      ${customNoteHtml}
+      ${hr}
+      ${paragraph("Gösterdiğiniz ilgi için teşekkür eder, çalıştayda sizi görmeyi sabırsızlıkla bekleriz.")}
+      ${paragraph("Saygılarımızla,<br>ALÇAL'27 Organizasyon Ekibi", true)}
+    `;
+
+  return `
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="dark">
+  <meta name="supported-color-schemes" content="dark">
+  <title>${headingText}</title>
+</head>
+<body style="margin:0;padding:0;background-color:${theme.deep};font-family:${FONT_STACK};">
+  <div style="display:none;max-height:0;max-width:0;overflow:hidden;opacity:0;color:transparent;font-size:1px;line-height:1px;">${preheader}</div>
+
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${theme.deep}" style="background-color:${theme.deep};">
+    <tr>
+      <td align="center" style="padding:38px 20px 44px;">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:560px;font-family:${FONT_STACK};">
+
+          <tr>
+            <td align="center" style="padding:0 0 26px;text-align:center;">
+              <div style="font-size:22px;line-height:1.2;font-weight:700;letter-spacing:-0.01em;color:${theme.ink};">
+                ALÇAL<span style="color:${theme.accent};">'27</span>
+              </div>
+              <div style="margin-top:6px;font-size:11px;font-weight:600;letter-spacing:0.16em;text-transform:uppercase;color:${theme.muted};">
+                Atatürk Lisesi Çalıştayı 2027
+              </div>
+              <div style="margin-top:4px;font-size:11px;font-weight:600;letter-spacing:0.16em;text-transform:uppercase;color:${theme.faint};">
+                ${DATE_LABEL}
+              </div>
+            </td>
+          </tr>
+
+          <tr>
+            <td bgcolor="${theme.surface}" align="center" style="background-color:${theme.surface};border:1px solid ${theme.border};border-radius:12px;padding:30px 28px;text-align:center;">
+              <h1 style="margin:0 0 18px;font-size:25px;line-height:1.3;font-weight:600;letter-spacing:-0.01em;color:${theme.ink};text-align:center;">${headingText}</h1>
+              ${bodyContent}
+            </td>
+          </tr>
+
+          <tr>
+            <td align="center" style="padding:22px 8px 0;text-align:center;font-size:12px;line-height:1.9;color:${theme.faint};">
+              ALÇAL'27 Organizasyon Ekibi &middot; Eskişehir Atatürk Lisesi<br>
+              ${DATE_LABEL}<br>
+              <a href="mailto:${CONTACT_EMAIL}" style="color:${theme.muted};text-decoration:none;">${CONTACT_EMAIL}</a>
+              &middot;
+              <a href="${event.contact.instagramUrl}" style="color:${theme.muted};text-decoration:none;">@${event.contact.instagram}</a>
+              &middot;
+              <a href="${SITE_LINK}" style="color:${theme.muted};text-decoration:none;">alcalistay.com</a>
+            </td>
+          </tr>
+
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>
+  `.trim();
+}
+
 export function renderDecisionHtml({
   name,
   applicantType,
