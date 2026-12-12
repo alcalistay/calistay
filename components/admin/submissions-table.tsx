@@ -1223,6 +1223,8 @@ export function SubmissionsTable<T extends Row>({
         "Kayıt Tarihi",
         "Durum",
         "Kabul Edilen Komite",
+        // Ödeme panelde takip edilmez; sütun boş bırakılır, elle işaretlenir.
+        "Ödeme Durumu",
         "Ad Soyad",
         "Telefon",
         "E-posta",
@@ -1244,6 +1246,7 @@ export function SubmissionsTable<T extends Row>({
         { wch: 22 },  // Kayıt Tarihi
         { wch: 14 },  // Durum
         { wch: 26 },  // Kabul Edilen Komite
+        { wch: 16 },  // Ödeme Durumu
         { wch: 30 },  // Ad Soyad
         { wch: 20 },  // Telefon
         { wch: 34 },  // E-posta
@@ -1282,6 +1285,7 @@ export function SubmissionsTable<T extends Row>({
             row.createdAt ? dateFormat.format(row.createdAt) : "—",
             STATUS_SHORT[row.status] || "Yeni",
             getAcceptedCommitteeLabel(row),
+            "",
             String(row.name || "—"),
             String(row.phone || "—"),
             String(row.email || "—"),
