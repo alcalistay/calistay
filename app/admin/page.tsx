@@ -10,6 +10,7 @@ import {
   Building2,
   SlidersHorizontal,
   ShieldCheck,
+  Wallet,
 } from "lucide-react";
 import { useAdminAuth } from "@/components/admin/admin-auth-provider";
 import { SettingsPanel } from "@/components/admin/settings-panel";
@@ -189,6 +190,14 @@ export default function AdminPage() {
             <div className="hidden text-right text-[12px] text-muted-foreground sm:block">
               <span className="text-foreground font-medium">{user.email}</span>
             </div>
+
+            <Link
+              href="/admin/odeme"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-accent/30 bg-accent/10 px-3 py-1.5 text-[12.5px] font-medium text-accent transition-colors hover:border-accent/50 hover:bg-accent/15"
+            >
+              <Wallet className="size-3.5" />
+              <span>Ödemeler</span>
+            </Link>
 
             <Link
               href="/"
