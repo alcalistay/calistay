@@ -1233,9 +1233,8 @@ export function SubmissionsTable<T extends Row>({
         "Sınıf",
         "Geçmiş Deneyim Sayısı",
         "Katılınan Çalıştay/MUN ve Ödüller",
-        "1. Tercih Komite / Departman",
-        "2. Tercih Komite",
-        "3. Tercih Komite",
+        // Tercih komiteleri yazılmaz; atanan (kabul edilen) komite yazılır.
+        "Atanan Komite",
         "Açık Ev Adresi",
         "Motivasyon Metni",
       ];
@@ -1255,16 +1254,13 @@ export function SubmissionsTable<T extends Row>({
         { wch: 14 },  // Sınıf
         { wch: 22 },  // Geçmiş Deneyim Sayısı
         { wch: 45 },  // Katılınan Çalıştay/MUN ve Ödüller
-        { wch: 30 },  // 1. Tercih Komite
-        { wch: 30 },  // 2. Tercih Komite
-        { wch: 30 },  // 3. Tercih Komite
+        { wch: 30 },  // Atanan Komite
         { wch: 65 },  // Açık Ev Adresi
         { wch: 90 },  // Motivasyon Metni
       ];
 
       const buildWorksheet = (list: T[]) => {
         const dataRows = list.map((row, i) => {
-          const choices = getRowChoices(row);
           const schoolName = getRowSchool(row);
           const rawType = getApplicantType(row);
           const roleLabel =
@@ -1277,7 +1273,12 @@ export function SubmissionsTable<T extends Row>({
           const awardsOrEvents = String(
             row.pastConferencesAndAwards || row.awards || "—",
           );
-          const isRowAdmin = rawType === "admin";
+          const assignedLabel =
+            rawType === "admin"
+              ? "Admin (İdari Ekip)"
+              : row.status === "kabul"
+                ? getAcceptedCommitteeLabel(row)
+                : "—";
 
           return [
             i + 1,
@@ -1294,9 +1295,7 @@ export function SubmissionsTable<T extends Row>({
             String(row.grade || "—"),
             row.experience ? `${row.experience} konferans` : "0",
             awardsOrEvents,
-            isRowAdmin ? "—" : committeeName(choices[0] || ""),
-            isRowAdmin ? "—" : committeeName(choices[1] || ""),
-            isRowAdmin ? "—" : committeeName(choices[2] || ""),
+            assignedLabel,
             String(row.address || "—"),
             String(row.motivation || "—"),
           ];

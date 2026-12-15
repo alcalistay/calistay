@@ -239,7 +239,6 @@ export function PaymentTracker() {
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("kabul");
   const [roleFilter, setRoleFilter] = useState<RoleFilter>("hepsi");
   const [committeeFilter, setCommitteeFilter] = useState<string>("hepsi");
-  const [cityFilter, setCityFilter] = useState("hepsi");
   const [schoolFilter, setSchoolFilter] = useState("hepsi");
   const [gradeFilter, setGradeFilter] = useState("hepsi");
   const [expFilter, setExpFilter] = useState("hepsi");
@@ -330,12 +329,10 @@ export function PaymentTracker() {
 
   /* --- Seçenek listeleri --- */
   const optionLists = useMemo(() => {
-    const cities = new Set<string>();
     const schools = new Set<string>();
     const grades = new Set<string>();
     const exps = new Set<string>();
     for (const row of rows) {
-      if (row.city.trim()) cities.add(row.city.trim());
       const s = rowSchool(row);
       if (s && s !== "—") schools.add(s);
       if (row.grade.trim()) grades.add(row.grade.trim());
@@ -344,7 +341,6 @@ export function PaymentTracker() {
     const sorted = (set: Set<string>) =>
       Array.from(set).sort((a, b) => a.localeCompare(b, "tr"));
     return {
-      cities: sorted(cities),
       schools: sorted(schools),
       grades: sorted(grades),
       exps: sorted(exps),
@@ -359,7 +355,6 @@ export function PaymentTracker() {
       if (roleFilter !== "hepsi" && row.applicantType !== roleFilter) return false;
       if (committeeFilter !== "hepsi" && rowCommitteeKey(row) !== committeeFilter)
         return false;
-      if (cityFilter !== "hepsi" && row.city.trim() !== cityFilter) return false;
       if (schoolFilter !== "hepsi" && rowSchool(row) !== schoolFilter) return false;
       if (gradeFilter !== "hepsi" && row.grade.trim() !== gradeFilter) return false;
       if (expFilter !== "hepsi" && row.experience.trim() !== expFilter) return false;
@@ -377,7 +372,6 @@ export function PaymentTracker() {
     statusFilter,
     roleFilter,
     committeeFilter,
-    cityFilter,
     schoolFilter,
     gradeFilter,
     expFilter,
@@ -463,7 +457,6 @@ export function PaymentTracker() {
     statusFilter,
     roleFilter,
     committeeFilter,
-    cityFilter,
     schoolFilter,
     gradeFilter,
     expFilter,
@@ -475,7 +468,6 @@ export function PaymentTracker() {
     (statusFilter !== "kabul" ? 1 : 0) +
     (roleFilter !== "hepsi" ? 1 : 0) +
     (committeeFilter !== "hepsi" ? 1 : 0) +
-    (cityFilter !== "hepsi" ? 1 : 0) +
     (schoolFilter !== "hepsi" ? 1 : 0) +
     (gradeFilter !== "hepsi" ? 1 : 0) +
     (expFilter !== "hepsi" ? 1 : 0);
@@ -486,7 +478,6 @@ export function PaymentTracker() {
     setStatusFilter("kabul");
     setRoleFilter("hepsi");
     setCommitteeFilter("hepsi");
-    setCityFilter("hepsi");
     setSchoolFilter("hepsi");
     setGradeFilter("hepsi");
     setExpFilter("hepsi");
@@ -803,15 +794,6 @@ export function PaymentTracker() {
               ...committees.map((c) => ({ value: c.id, label: c.name })),
               { value: NONE_KEY, label: "Komite Seçilmemiş" },
               { value: ADMIN_KEY, label: "Admin Ekibi" },
-            ]}
-          />
-          <SelectBox
-            label="Şehir"
-            value={cityFilter}
-            onChange={setCityFilter}
-            options={[
-              { value: "hepsi", label: "Hepsi" },
-              ...optionLists.cities.map((c) => ({ value: c, label: c })),
             ]}
           />
           <SelectBox
