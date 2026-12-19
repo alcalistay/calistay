@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import {
   renderCommitteeChangeHtml,
   renderDecisionHtml,
+  renderPaymentReminderHtml,
   roleShortName,
   sendEmail,
 } from "@/lib/mail";
@@ -24,6 +25,8 @@ export async function POST(req: Request) {
 
     /** Komite değişikliği: karar maili değil, yalnızca yeni komite bildirilir. */
     const isCommitteeChange = decision === "komite";
+    /** Ödeme hatırlatması: kabul maili değil, yalnızca son ödeme tarihini bildirir. */
+    const isReminder = decision === "hatirlatma";
 
     if (!name || !email || !decision) {
       return NextResponse.json(
@@ -32,9 +35,17 @@ export async function POST(req: Request) {
       );
     }
 
-    if (!isCommitteeChange && decision !== "kabul" && decision !== "red") {
+    if (
+      !isCommitteeChange &&
+      !isReminder &&
+      decision !== "kabul" &&
+      decision !== "red"
+    ) {
       return NextResponse.json(
-        { success: false, error: "Karar yalnızca 'kabul', 'red' veya 'komite' olabilir." },
+        {
+          success: false,
+          error: "Karar yalnızca 'kabul', 'red', 'komite' veya 'hatirlatma' olabilir.",
+        },
         { status: 400 }
       );
     }
@@ -46,7 +57,9 @@ export async function POST(req: Request) {
       );
     }
 
-    const html = isCommitteeChange
+    const html = isReminder
+      ? renderPaymentReminderHtml({ name, school, customNote })
+      : isCommitteeChange
       ? renderCommitteeChangeHtml({
           name,
           applicantType,
@@ -67,7 +80,9 @@ export async function POST(req: Request) {
 
     const isAccepted = decision === "kabul";
     /** Chair kabulünde mülakat daveti gider; konu satırı da ona göre yazılır. */
-    const subject = isCommitteeChange
+    const subject = isReminder
+      ? `ALÇAL'27 Ödeme Hatırlatması — ${name}`
+      : isCommitteeChange
       ? `ALÇAL'27 Komite Değişikliği — ${name}`
       : isAccepted && applicantType === "chair"
         ? `ALÇAL'27 Chair Mülakat Daveti — ${name}`

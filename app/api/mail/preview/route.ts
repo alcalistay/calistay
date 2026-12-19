@@ -1,4 +1,8 @@
-import { renderCommitteeChangeHtml, renderDecisionHtml } from "@/lib/mail";
+import {
+  renderCommitteeChangeHtml,
+  renderDecisionHtml,
+  renderPaymentReminderHtml,
+} from "@/lib/mail";
 
 /**
  * Mail şablonunu göndermeden önizler. Mail kotası harcanmaz.
@@ -13,6 +17,19 @@ export async function GET(req: Request) {
 
   const params = new URL(req.url).searchParams;
   const decision = params.get("decision") === "red" ? "red" : "kabul";
+
+  // Ödeme hatırlatması şablonu: ?kind=hatirlatma&school=Atatürk%20Lisesi
+  if (params.get("kind") === "hatirlatma") {
+    const html = renderPaymentReminderHtml({
+      name: params.get("name") || "Ceylin İmdat",
+      school: params.get("school") || "Atatürk Lisesi",
+      customNote: params.get("note") || undefined,
+    });
+
+    return new Response(html, {
+      headers: { "Content-Type": "text/html; charset=utf-8" },
+    });
+  }
 
   // Komite değişikliği şablonu: ?kind=komite&committee=hukuk&from=nato
   if (params.get("kind") === "komite") {

@@ -15,6 +15,7 @@ import {
   Circle,
   Download,
   Filter,
+  Mail,
   RotateCcw,
   Search,
   Users,
@@ -48,6 +49,7 @@ type AppRow = {
   createdAt: Date | null;
   paid: boolean;
   paidAt: Date | null;
+  reminderSentAt: Date | null;
 };
 
 type RoleFilter = "hepsi" | "delege" | "chair" | "admin";
@@ -111,47 +113,81 @@ const NAME_ALIASES: Record<string, string> = {
   "delfin ada celik": "ada",
 };
 
-/** Onaylanan ödeyen listesi — toplu işaretlemede hazır gelir. */
+/** Onaylanan ödeyen listesi — toplu işaretlemede hazır gelir (ALÇAL'27 Ödemeler.xlsx, Ödeme Durumu = true). */
 const CONFIRMED_PAID = [
-  "Melike Başkaya",
-  "İREM KARAGÖZ",
-  "Cem Uğur Aydın",
   "Ada",
-  "Arda Çevik",
-  "Nahide Duru Çalık",
-  "Eda Başaran",
-  "Simay Girgin",
-  "Ecem Aylis Şen",
-  "Ayşe Nil Atay",
-  "Yağmur şengul",
-  "Batu Çatmalı",
-  "Ayça Çakır",
-  "Derin Güler",
-  "Ayşen Ezgi Doğan",
-  "Miray Algın",
-  "Fatma Nur Doğru",
-  "Denizhan Orhan",
-  "Yaren Yazıcıoğlu",
-  "İremsu Tabanlı",
-  "Mustafa Suat ÇINAR",
-  "Belinay Aşkar",
-  "Harun gökkaya",
-  "Eren Orhan",
-  "Aybüke Aslantepe",
+  "Ahmed Buğra Köken",
   "Almila Aslantepe",
-  "Nehir Altan",
-  "Eren Sarıtaş",
-  "Zühre Naz Öğütçü",
+  "Arda Çevik",
+  "Arda Demirci",
+  "arın güler",
+  "Aybüke Aslantepe",
+  "Ayça Çakır",
+  "Ayşe Nil Atay",
+  "Ayşen Ezgi Doğan",
   "Azra Gül",
-  "Tuana Dinçer",
-  "Kerem Gökkaya",
-  "Gamze Öztürk",
-  "Kayra Duymuş",
-  "Gökçe Soylu",
-  "Zehra Aslan",
-  "Eycan Öztürk",
-  "Meryem Zişan Türk",
+  "Batu Çatmalı",
+  "Belinay Aşkar",
+  "Beren Şimşek",
+  "Cem Uğur Aydın",
+  "ceylin naz engür",
+  "Çağatay KARACA",
+  "Defne Toy",
+  "Defne Yurtseven",
+  "Denizhan Orhan",
+  "Derin Güler",
+  "Duru Sevim",
+  "Ecem Aylis Şen",
+  "Ecrin Berfin Acar",
+  "Eda Başaran",
   "Ela Nuran Güngör",
+  "Elif Alpar",
+  "Elif Begüm VOLKAN",
+  "Elif Ersoy",
+  "Elifnaz ERMEÇ",
+  "Elifnaz YAVUZ",
+  "Eren Orhan",
+  "Eren Sarıtaş",
+  "Erva Aybike Turan",
+  "Eycan Öztürk",
+  "Eylül Ersoy",
+  "Eylül İnci Uzun",
+  "Fatih mert Portakal",
+  "Fatma Nur Doğru",
+  "Feyza Kandemir",
+  "Gamze Öztürk",
+  "Gökçe Soylu",
+  "Hafsa Sultan Köroğlu",
+  "Harun gökkaya",
+  "HATİCE KARA",
+  "İbrahim eren çeribaş",
+  "inci aşcı",
+  "İpek Gürler",
+  "irem aydemir",
+  "İREM KARAGÖZ",
+  "İremsu Tabanlı",
+  "İshak Kaplan",
+  "Kayra Duymuş",
+  "Kerem Gökkaya",
+  "Melike Başkaya",
+  "Meryem Zişan Türk",
+  "Miray Algın",
+  "Mustafa Suat ÇINAR",
+  "Nahide Duru Çalık",
+  "Nehir Altan",
+  "Nisanur Cıbıroğlu",
+  "Simay Girgin",
+  "Sinem Aydemir",
+  "Şevval Duru Bayrakcı",
+  "Tuana Dinçer",
+  "Yağmur şengul",
+  "Yağmur Töre",
+  "Yaren Can",
+  "Yaren Yazıcıoğlu",
+  "Zehra Aslan",
+  "Zehra Ecrin Hatipoğlu",
+  "Zeynep Ulugüner",
+  "Zühre Naz Öğütçü",
 ];
 
 const PAGE_SIZE = 40;
@@ -252,6 +288,9 @@ export function PaymentTracker() {
   const [bulkRunning, setBulkRunning] = useState(false);
   const [bulkResult, setBulkResult] = useState<string | null>(null);
 
+  const [reminderTarget, setReminderTarget] = useState<AppRow | null>(null);
+  const [reminderSending, setReminderSending] = useState(false);
+
   const deferredSearch = useDeferredValue(search);
 
   /* --- Firestore dinleyici --- */
@@ -283,6 +322,7 @@ export function PaymentTracker() {
             createdAt: toDate(data.createdAt),
             paid: data.paid === true || data.paymentStatus === "odendi",
             paidAt: toDate(data.paidAt),
+            reminderSentAt: toDate(data.paymentReminderSentAt),
           };
         });
         setRows(loaded);
@@ -324,6 +364,53 @@ export function PaymentTracker() {
         copy.delete(row.id);
         return copy;
       });
+    }
+  }
+
+  /* --- Ödeme hatırlatma maili gönder --- */
+  async function sendReminder() {
+    const row = reminderTarget;
+    const db = getDb();
+    if (!row || !db || reminderSending) return;
+    if (!row.email.trim()) {
+      toast.error("Kişinin e-posta adresi yok.");
+      return;
+    }
+    setReminderSending(true);
+    try {
+      const schoolName = rowSchool(row);
+      const res = await fetch("/api/mail/send-decision", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          decision: "hatirlatma",
+          name: row.name,
+          email: row.email.trim(),
+          applicantType: row.applicantType,
+          school: schoolName === "—" ? "" : schoolName,
+        }),
+      });
+      const data = (await res.json().catch(() => null)) as
+        | { success?: boolean; error?: string }
+        | null;
+      if (!res.ok || !data?.success) {
+        toast.error(data?.error || "Hatırlatma maili gönderilemedi.");
+        return;
+      }
+      const sentAt = new Date();
+      await updateDoc(doc(db, paths.applications, row.id), {
+        paymentReminderSentAt: serverTimestamp(),
+      }).catch(() => null);
+      setRows((prev) =>
+        prev.map((r) => (r.id === row.id ? { ...r, reminderSentAt: sentAt } : r)),
+      );
+      toast.success(`Hatırlatma maili gönderildi: ${row.email.trim()}`);
+      setReminderTarget(null);
+    } catch (error) {
+      console.error("Hatırlatma maili hatası:", error);
+      toast.error("Hatırlatma maili gönderilemedi.");
+    } finally {
+      setReminderSending(false);
     }
   }
 
@@ -1021,6 +1108,29 @@ export function PaymentTracker() {
                   >
                     {row.paid ? "Ödedi" : "Ödemedi"}
                   </span>
+
+                  {!row.paid && (
+                    <button
+                      type="button"
+                      onClick={() => setReminderTarget(row)}
+                      title={
+                        row.reminderSentAt
+                          ? `Son hatırlatma: ${row.reminderSentAt.toLocaleString("tr-TR")}`
+                          : "Ödeme hatırlatma maili gönder"
+                      }
+                      className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-accent/35 bg-accent/10 px-2.5 text-[12px] font-medium text-accent transition-colors hover:border-accent/60 hover:bg-accent/15"
+                    >
+                      <Mail className="size-3.5" />
+                      <span className="hidden sm:inline">Hatırlatma Gönder</span>
+                      <span className="sm:hidden">Hatırlat</span>
+                      {row.reminderSentAt && (
+                        <span
+                          className="size-1.5 rounded-full bg-accent"
+                          aria-hidden
+                        />
+                      )}
+                    </button>
+                  )}
                 </li>
               );
             })}
@@ -1039,6 +1149,60 @@ export function PaymentTracker() {
           </div>
         )}
       </section>
+
+      {reminderTarget && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => {
+            if (!reminderSending) setReminderTarget(null);
+          }}
+        >
+          <div
+            className="w-full max-w-md rounded-xl border border-border bg-card p-5 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 className="text-[15px] font-semibold text-foreground">
+              Ödeme hatırlatması gönder
+            </h3>
+            <p className="mt-2 text-[13px] leading-relaxed text-muted-foreground">
+              <strong className="text-foreground">{reminderTarget.name}</strong>{" "}
+              adlı kişiye son ödeme tarihi{" "}
+              <strong className="text-foreground">21 Aralık 2026, Pazartesi</strong>{" "}
+              olan hatırlatma maili gönderilecek.
+            </p>
+            <p className="mt-1.5 break-all text-[12.5px] text-muted-foreground">
+              {reminderTarget.email.trim() || "E-posta adresi yok"}
+            </p>
+            {reminderTarget.reminderSentAt && (
+              <p className="mt-2 text-[12px] text-amber-400">
+                Daha önce gönderildi:{" "}
+                {reminderTarget.reminderSentAt.toLocaleString("tr-TR")}
+              </p>
+            )}
+            <div className="mt-4 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setReminderTarget(null)}
+                disabled={reminderSending}
+                className="inline-flex h-10 items-center rounded-lg border border-border bg-white/[0.04] px-4 text-[13px] font-medium text-muted-foreground transition-colors hover:border-accent/40 hover:text-foreground disabled:opacity-60"
+              >
+                Vazgeç
+              </button>
+              <button
+                type="button"
+                onClick={sendReminder}
+                disabled={reminderSending || !reminderTarget.email.trim()}
+                className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-primary px-4 text-[13px] font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-60"
+              >
+                <Mail className="size-4" />
+                {reminderSending ? "Gönderiliyor…" : "Gönder"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
