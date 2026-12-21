@@ -23,6 +23,7 @@ import {
   X,
 } from "lucide-react";
 import { toast } from "sonner";
+import * as XLSX from "xlsx";
 import { firebaseEnabled, getDb, paths } from "@/lib/firebase";
 import { toDate, type ApplicationStatus } from "@/lib/submissions";
 import { committees } from "@/constants/committees";
@@ -46,6 +47,9 @@ type AppRow = {
   experience: string;
   phone: string;
   email: string;
+  address: string;
+  motivation: string;
+  awards: string;
   createdAt: Date | null;
   paid: boolean;
   paidAt: Date | null;
@@ -217,6 +221,173 @@ function rowSchool(row: AppRow): string {
   return value || "—";
 }
 
+const xlsxDateFormat = new Intl.DateTimeFormat("tr-TR", {
+  dateStyle: "medium",
+  timeStyle: "short",
+});
+
+/** ALÇAL'27 Ödemeler.xlsx ile aynı sütun düzeni. */
+const XLSX_HEADERS = [
+  "Sıra",
+  "Başvuru Türü",
+  "Kayıt Tarihi",
+  "Durum",
+  "Kabul Edilen Komite",
+  "Ödeme Durumu",
+  "Ad Soyad",
+  "Telefon",
+  "E-posta",
+  "Şehir",
+  "Okul",
+  "Sınıf",
+  "Geçmiş Deneyim Sayısı",
+  "Katılınan Çalıştay/MUN ve Ödüller",
+  "Atanan Komite",
+  "Açık Ev Adresi",
+  "Motivasyon Metni",
+];
+
+const XLSX_COL_WIDTHS = [
+  { wch: 8 },
+  { wch: 16 },
+  { wch: 22 },
+  { wch: 14 },
+  { wch: 26 },
+  { wch: 16 },
+  { wch: 30 },
+  { wch: 20 },
+  { wch: 34 },
+  { wch: 18 },
+  { wch: 48 },
+  { wch: 14 },
+  { wch: 22 },
+  { wch: 45 },
+  { wch: 30 },
+  { wch: 65 },
+  { wch: 90 },
+];
+
+/** Excel'deki "Admin (İdari Ekip)" dahil kabul edilen komite adı. */
+function exportCommitteeLabel(row: AppRow): string {
+  if (row.applicantType === "admin") return "Admin (İdari Ekip)";
+  const assigned = row.assignedCommittee.trim();
+  if (assigned && assigned !== "Admin") return committeeName(assigned);
+  return "Komite Seçilmemiş";
+}
+
+function xlsxDataRows(list: AppRow[]): (string | number | null)[][] {
+  return list.map((row, i) => {
+    const committee = exportCommitteeLabel(row);
+    return [
+      i + 1,
+      ROLE_LABEL[row.applicantType],
+      row.createdAt ? xlsxDateFormat.format(row.createdAt) : "—",
+      STATUS_LABEL[row.status],
+      committee,
+      null,
+      row.name,
+      row.phone.trim() || "—",
+      row.email.trim() || "—",
+      row.city.trim() || "—",
+      rowSchool(row),
+      row.grade.trim() || "—",
+      row.experience.trim() ? `${row.experience.trim()} konferans` : "0",
+      row.awards.trim() || "—",
+      committee,
+      row.address.trim() || "—",
+      row.motivation.trim() || "—",
+    ];
+  });
+}
+
+function xlsxSheet(
+  dataRows: (string | number | null)[][],
+  options?: { paidSummary?: boolean },
+) {
+  const aoa = options?.paidSummary
+    ? [
+        ...dataRows,
+        [null, null, null, null, null, null],
+        [null, null, null, null, null, "Ödeme Yapan Sayısı"],
+      ]
+    : dataRows;
+  const ws = XLSX.utils.aoa_to_sheet([XLSX_HEADERS, ...aoa]);
+  ws["!cols"] = XLSX_COL_WIDTHS;
+  if (options?.paidSummary) {
+    // Ödeme Durumu sütunu boş bırakılır; kullanıcı işaretledikçe sayı güncellenir.
+    const countRow = dataRows.length + 2;
+    ws[`F${countRow}`] = {
+      t: "n",
+      f: `COUNTA(F2:F${dataRows.length + 1})`,
+    };
+  }
+  return ws;
+}
+
+/**
+ * ALÇAL'27 Ödemeler.xlsx biçiminde çıktı:
+ * "Tüm Kabul Edilenler" (alfabetik, ödeme yapan sayısı en altta) +
+ * her komite için ayrı sekme + "Admin Ekibi".
+ * Ödeme Durumu sütunu boş gelir; işaretlemeyi kullanıcı kendisi yapar.
+ */
+function downloadXlsx(rows: AppRow[]) {
+  const accepted = rows
+    .filter((r) => r.status === "kabul")
+    .sort((a, b) => a.name.localeCompare(b.name, "tr"));
+  if (!accepted.length) {
+    toast.error("Dışa aktarılacak kabul edilmiş kayıt bulunamadı.");
+    return;
+  }
+
+  const wb = XLSX.utils.book_new();
+
+  XLSX.utils.book_append_sheet(
+    wb,
+    xlsxSheet(xlsxDataRows(accepted), { paidSummary: true }),
+    "Tüm Kabul Edilenler",
+  );
+
+  const nonAdmin = accepted.filter((r) => r.applicantType !== "admin");
+
+  for (const c of committees) {
+    const list = nonAdmin.filter((r) => r.assignedCommittee.trim() === c.id);
+    if (list.length) {
+      XLSX.utils.book_append_sheet(
+        wb,
+        xlsxSheet(xlsxDataRows(list)),
+        c.name.slice(0, 31),
+      );
+    }
+  }
+
+  const adminList = accepted.filter((r) => r.applicantType === "admin");
+  if (adminList.length) {
+    XLSX.utils.book_append_sheet(
+      wb,
+      xlsxSheet(xlsxDataRows(adminList)),
+      "Admin Ekibi",
+    );
+  }
+
+  const unassigned = nonAdmin.filter((r) => {
+    const assigned = r.assignedCommittee.trim();
+    return !assigned || assigned === "Admin";
+  });
+  if (unassigned.length) {
+    XLSX.utils.book_append_sheet(
+      wb,
+      xlsxSheet(xlsxDataRows(unassigned)),
+      "Komite Atanmamış",
+    );
+  }
+
+  const dateStr = new Date().toISOString().slice(0, 10);
+  XLSX.writeFile(wb, `alcal27-odeme-durumu-${dateStr}.xlsx`);
+  toast.success("Excel (.xlsx) dosyası indirildi", {
+    description: `${accepted.length} kişi dışa aktarıldı.`,
+  });
+}
+
 function downloadCsv(rows: AppRow[]) {
   const header = [
     "Ödeme Durumu",
@@ -319,6 +490,9 @@ export function PaymentTracker() {
             experience: String(data.experience ?? "0"),
             phone: String(data.phone ?? ""),
             email: String(data.email ?? ""),
+            address: String(data.address ?? ""),
+            motivation: String(data.motivation ?? ""),
+            awards: String(data.pastConferencesAndAwards ?? data.awards ?? ""),
             createdAt: toDate(data.createdAt),
             paid: data.paid === true || data.paymentStatus === "odendi",
             paidAt: toDate(data.paidAt),
@@ -826,6 +1000,14 @@ export function PaymentTracker() {
           </button>
           <button
             type="button"
+            onClick={() => downloadXlsx(rows)}
+            className="hidden h-10 shrink-0 items-center gap-1.5 rounded-lg border border-accent/35 bg-accent/10 px-3 text-[13px] font-medium text-accent transition-colors hover:border-accent/60 hover:bg-accent/15 sm:inline-flex"
+          >
+            <Download className="size-4" />
+            Excel (.xlsx)
+          </button>
+          <button
+            type="button"
             onClick={() => downloadCsv(visibleRows)}
             className="hidden h-10 shrink-0 items-center gap-1.5 rounded-lg border border-border bg-white/[0.04] px-3 text-[13px] font-medium text-muted-foreground transition-colors hover:border-accent/40 hover:text-foreground sm:inline-flex"
           >
@@ -938,6 +1120,14 @@ export function PaymentTracker() {
             ) : null}
           </div>
           <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => downloadXlsx(rows)}
+              className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-accent/35 bg-accent/10 px-3 text-[13px] font-medium text-accent transition-colors hover:border-accent/60 hover:bg-accent/15 sm:hidden"
+            >
+              <Download className="size-4" />
+              Excel
+            </button>
             <button
               type="button"
               onClick={() => downloadCsv(visibleRows)}
