@@ -306,7 +306,7 @@ function xlsxDataRows(list: AppRow[]): (string | number | null)[][] {
       row.createdAt ? xlsxDateFormat.format(row.createdAt) : "—",
       STATUS_LABEL[row.status],
       committee,
-      null,
+      row.paid ? "Ödendi" : "Ödenmedi",
       row.name,
       row.phone.trim() || "—",
       row.email.trim() || "—",
@@ -327,21 +327,18 @@ function xlsxSheet(
   options?: { paidSummary?: boolean },
 ) {
   const aoa = options?.paidSummary
-    ? [
-        ...dataRows,
-        [null, null, null, null, null, null],
-        [null, null, null, null, null, "Ödeme Yapan Sayısı"],
-      ]
+    ? [...dataRows, [null, null, null, null, null, null]]
     : dataRows;
   const ws = XLSX.utils.aoa_to_sheet([XLSX_HEADERS, ...aoa]);
   ws["!cols"] = XLSX_COL_WIDTHS;
   if (options?.paidSummary) {
-    // Ödeme Durumu sütunu boş bırakılır; kullanıcı işaretledikçe sayı güncellenir.
+    // Ödeme Durumu sütunundaki "Ödendi" sayısı en altta özetlenir.
     const countRow = dataRows.length + 2;
     ws[`F${countRow}`] = {
       t: "n",
-      f: `COUNTA(F2:F${dataRows.length + 1})`,
+      f: `COUNTIF(F2:F${dataRows.length + 1},"Ödendi")`,
     };
+    ws[`G${countRow}`] = { t: "s", v: "Ödeme Yapan Sayısı" };
   }
   return ws;
 }
@@ -350,7 +347,7 @@ function xlsxSheet(
  * ALÇAL'27 Ödemeler.xlsx biçiminde çıktı:
  * "Tüm Kabul Edilenler" (alfabetik, ödeme yapan sayısı en altta) +
  * her komite için ayrı sekme + "Admin Ekibi".
- * Ödeme Durumu sütunu boş gelir; işaretlemeyi kullanıcı kendisi yapar.
+ * Ödeme Durumu sütununda "Ödendi" / "Ödenmedi" yazar; en altta ödeyen sayısı bulunur.
  */
 function downloadXlsx(rows: AppRow[]) {
   const accepted = rows
