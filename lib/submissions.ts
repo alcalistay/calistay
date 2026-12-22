@@ -2,8 +2,12 @@ import {
   addDoc,
   collection,
   doc,
+  getDocs,
+  query,
   serverTimestamp,
   setDoc,
+  updateDoc,
+  where,
   type Timestamp,
 } from "firebase/firestore";
 import { getDb, paths } from "@/lib/firebase";
@@ -112,6 +116,111 @@ export async function submitApplication(
     }
     console.error("Firestore submission error:", err);
     return { success: false, reason: "ERROR" };
+  }
+}
+
+export type ManualApplicationInput = {
+  applicantType: ApplicantType;
+  name: string;
+  email: string;
+  phone: string;
+  city: string;
+  school: string;
+  schoolOther: string;
+  grade: string;
+  address: string;
+  experience: string;
+  pastConferencesAndAwards: string;
+  choices: string[];
+  motivation: string;
+  status: ApplicationStatus;
+  assignedCommittee: string;
+  paid: boolean;
+};
+
+export type ManualApplicationResult =
+  | { success: true; id: string }
+  | {
+      success: false;
+      reason: "NO_DB" | "DUPLICATE" | "ERROR";
+      message?: string;
+    };
+
+/**
+ * Panelden elle başvuru ekler. Doküman kimliği otomatiktir.
+ * Aynı telefonla kayıtlı başvuru varsa yazmaz, mevcut kişinin adını döner.
+ */
+export async function createManualApplication(
+  input: ManualApplicationInput,
+): Promise<ManualApplicationResult> {
+  const db = getDb();
+  if (!db) return { success: false, reason: "NO_DB" };
+
+  const cleanPhone = input.phone.replace(/\D/g, "");
+  const safeEmail = input.email.trim().toLowerCase().replace(/[\/\s]/g, "_");
+
+  try {
+    const dupSnap = await getDocs(
+      query(
+        collection(db, paths.applications),
+        where("phoneNormalized", "==", cleanPhone),
+      ),
+    );
+    if (!dupSnap.empty) {
+      const existing = dupSnap.docs[0].data() as Record<string, unknown>;
+      return {
+        success: false,
+        reason: "DUPLICATE",
+        message: String(existing.name ?? "Kayıtlı başvuru"),
+      };
+    }
+
+    const pastConferences = input.pastConferencesAndAwards.trim();
+    const docRef = await addDoc(collection(db, paths.applications), {
+      applicantType: input.applicantType,
+      name: input.name,
+      email: input.email,
+      phone: input.phone,
+      phoneNormalized: cleanPhone,
+      emailNormalized: safeEmail,
+      city: input.city,
+      school: input.school,
+      schoolOther: input.schoolOther,
+      grade: input.grade,
+      address: input.address,
+      experience: input.experience,
+      pastConferencesAndAwards: pastConferences,
+      awards: pastConferences,
+      choices: input.applicantType === "admin" ? [] : input.choices,
+      motivation: input.motivation,
+      status: "yeni",
+      createdAt: serverTimestamp(),
+      manualEntry: true,
+    });
+
+    const extra: Record<string, unknown> = {};
+    if (input.status !== "yeni") extra.status = input.status;
+    if (
+      input.status === "kabul" &&
+      input.applicantType !== "admin" &&
+      input.assignedCommittee
+    ) {
+      extra.assignedCommittee = input.assignedCommittee;
+      extra.decisionEmailSent = false;
+    }
+    if (input.paid) {
+      extra.paid = true;
+      extra.paidAt = serverTimestamp();
+    }
+    if (Object.keys(extra).length > 0) {
+      await updateDoc(docRef, extra);
+    }
+
+    return { success: true, id: docRef.id };
+  } catch (err: unknown) {
+    console.error("Manuel başvuru kaydedilemedi:", err);
+    const message = (err as { message?: string })?.message;
+    return { success: false, reason: "ERROR", message };
   }
 }
 

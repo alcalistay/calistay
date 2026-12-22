@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import {
   Crown,
   ExternalLink,
+  FilePlus2,
   LogOut,
   Users,
   Building2,
@@ -16,6 +17,7 @@ import {
 import { useAdminAuth } from "@/components/admin/admin-auth-provider";
 import { SettingsPanel } from "@/components/admin/settings-panel";
 import { ChairAssignment } from "@/components/admin/chair-assignment";
+import { ManualApplication } from "@/components/admin/manual-application";
 import {
   SubmissionsTable,
   type Column,
@@ -27,6 +29,7 @@ import { cn } from "@/lib/utils";
 
 const TABS = [
   { id: "delege", label: "Delege Başvuruları", icon: Users },
+  { id: "manuel", label: "Başvuru Ekle", icon: FilePlus2 },
   { id: "komiteler", label: "Chair & Co-Chair", icon: Crown },
   { id: "sponsor", label: "Sponsorluk Başvuruları", icon: Building2 },
   { id: "ayarlar", label: "Site Kontrolleri & Ayarlar", icon: SlidersHorizontal },
@@ -273,6 +276,8 @@ export default function AdminPage() {
               isDelegate={true}
             />
           )}
+
+          {tab === "manuel" && <ManualApplication />}
 
           {tab === "komiteler" && <ChairAssignment />}
 
