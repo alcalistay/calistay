@@ -16,6 +16,7 @@ import {
   Download,
   Filter,
   Mail,
+  MessageCircle,
   RotateCcw,
   Search,
   Users,
@@ -27,7 +28,7 @@ import * as XLSX from "xlsx";
 import { firebaseEnabled, getDb, paths } from "@/lib/firebase";
 import { toDate, type ApplicationStatus } from "@/lib/submissions";
 import { committees } from "@/constants/committees";
-import { resolveSchoolName } from "@/lib/school";
+import { isAtaturkLisesi, resolveSchoolName } from "@/lib/school";
 import { cn } from "@/lib/utils";
 
 /* ------------------------------------------------------------------ */
@@ -195,6 +196,27 @@ const CONFIRMED_PAID = [
 ];
 
 const PAGE_SIZE = 40;
+
+/** WhatsApp numarası: yalnızca rakam, ülke kodu 90 ile. */
+function whatsappNumber(phone: string): string | null {
+  let digits = phone.replace(/\D/g, "");
+  if (digits.length === 11 && digits.startsWith("0")) digits = digits.slice(1);
+  if (digits.length === 10) digits = `90${digits}`;
+  if (digits.length === 12 && digits.startsWith("90")) return digits;
+  return null;
+}
+
+/** Ödemeyenlere WhatsApp'tan sorulacak mesaj. */
+function whatsappMessage(row: AppRow): string {
+  const school = rowSchool(row);
+  const firstName = row.name.split(/\s+/)[0] || row.name;
+  const intro = `Merhaba ${firstName}, ALÇAL'27 Organizasyon Ekibi'nden yazıyoruz. Başvurunuz kabul edildi; katılım ücreti 2.500 TL'lik ödemeniz henüz tarafımıza ulaşmadı.`;
+  const payment =
+    isAtaturkLisesi(school)
+      ? "Ödemeyi 12/F sınıfından Ceylin İmdat'a elden teslim edebilirsiniz."
+      : 'Ödemeyi Atatürk Lisesi Okul Aile Birliği Başkanlığı hesabına (IBAN: TR51 0001 2001 2580 0016 1000 32) gönderebilirsiniz; açıklamaya "Adınız Soyadınız - T.C. Kimlik Numaranız - Bağış" yazın.';
+  return `${intro} ${payment} Ne zaman ödemeyi planlıyorsunuz? Bilgi verirseniz seviniriz.`;
+}
 
 /* ------------------------------------------------------------------ */
 /* Yardımcılar                                                         */
@@ -1298,6 +1320,35 @@ export function PaymentTracker() {
                   >
                     {row.paid ? "Ödedi" : "Ödemedi"}
                   </span>
+
+                  {!row.paid && (() => {
+                    const wa = whatsappNumber(row.phone);
+                    return (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!wa) {
+                            toast.error("Kişinin geçerli telefon numarası yok.");
+                            return;
+                          }
+                          window.open(
+                            `https://wa.me/${wa}?text=${encodeURIComponent(whatsappMessage(row))}`,
+                            "_blank",
+                            "noopener,noreferrer",
+                          );
+                        }}
+                        title={
+                          wa
+                            ? "WhatsApp'tan ödeme zamanını sor"
+                            : "Telefon numarası eksik"
+                        }
+                        className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-2.5 text-[12px] font-medium text-emerald-400 transition-colors hover:border-emerald-500/60 hover:bg-emerald-500/15"
+                      >
+                        <MessageCircle className="size-3.5" />
+                        <span className="hidden sm:inline">WhatsApp</span>
+                      </button>
+                    );
+                  })()}
 
                   {!row.paid && (
                     <button
