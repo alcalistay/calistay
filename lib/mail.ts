@@ -602,7 +602,6 @@ export function renderDecisionHtml({
         : "Delege";
 
   const safeName = escapeHtml(name || "");
-  const shortRole = roleShortName(applicantType);
   /** Admin başvurusunda komite yok; metinlerde komiteden söz edilmez. */
   const isAdminApplicant = applicantType === "admin";
   /**
@@ -621,14 +620,14 @@ export function renderDecisionHtml({
     ? "Mülakat daveti"
     : isAccepted
       ? "Başvurunuz kabul edildi"
-      : `${shortRole} başvurunuz reddedildi`;
+      : "Başvurunuz reddedildi";
   const preheader = isInterview
     ? "ALÇAL'27 Chair başvurunuz mülakat aşamasına taşındı. Akademi Başkanımız sizinle iletişime geçecek."
     : isAccepted
       ? `ALÇAL'27 ${roleName} başvurunuz kabul edildi.${
           showsCommittee && assignedCommittee ? " Komite atamanız e-postada." : ""
         }`
-      : `ALÇAL'27 ${shortRole} başvurunuz reddedildi.`;
+      : "ALÇAL'27 başvurunuz reddedildi.";
 
   const committeeDisplay = assignedCommittee
     ? escapeHtml(getCommitteeName(assignedCommittee))
@@ -636,8 +635,6 @@ export function renderDecisionHtml({
 
   const paragraph = (html: string, last = false) =>
     `<p style="margin:0 0 ${last ? 0 : 16}px;font-size:15.5px;line-height:1.75;color:${theme.body};">${html}</p>`;
-
-  const mailLink = `<a href="mailto:${CONTACT_EMAIL}" style="color:${theme.accent};text-decoration:none;">${CONTACT_EMAIL}</a>`;
 
   /** Site etiketleri: küçük, büyük harf, geniş aralık. */
   const kicker = (text: string, align = "center") =>
@@ -762,23 +759,9 @@ export function renderDecisionHtml({
       ${paragraph(
         `ALÇAL'27 (Atatürk Lisesi Çalıştayı 2027) için yaptığınız ${escapeHtml(
           roleName
-        )} başvurusu Akademi ve Organizasyon Kurulumuz tarafından değerlendirildi.`
+        )} başvurunuz reddedilmiştir.`
       )}
-      ${paragraph(
-        "Bu yılki kontenjanlarımız ve komite kapasitelerimiz sınırlı olduğu için başvurunuzu bu dönem olumlu olarak sonuçlandıramadığımızı bildirmek isteriz."
-      )}
-      ${
-        applicantType === "chair"
-          ? paragraph(
-              `Chair başvurunuz olumlu sonuçlanmadı; ancak delege olarak aramızda yer almak isterseniz ${mailLink} adresinden bize ulaşabilirsiniz.`
-            )
-          : ""
-      }
       ${customNoteHtml}
-      ${hr}
-      ${paragraph(
-        "Akademik ve kişisel yolculuğunuzda başarılar diler, gelecekteki çalışmalarımızda sizi tekrar aramızda görmekten mutluluk duyarız."
-      )}
       ${signature}
     `;
 
