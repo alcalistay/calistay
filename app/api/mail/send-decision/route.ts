@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import {
+  renderChairAssignmentHtml,
   renderCommitteeChangeHtml,
   renderDecisionHtml,
   renderPaymentReminderHtml,
@@ -21,12 +22,17 @@ export async function POST(req: Request) {
       showPayment,
       stage,
       previousCommittee,
+      role,
     } = body;
 
     /** Komite değişikliği: karar maili değil, yalnızca yeni komite bildirilir. */
     const isCommitteeChange = decision === "komite";
     /** Ödeme hatırlatması: kabul maili değil, yalnızca son ödeme tarihini bildirir. */
     const isReminder = decision === "hatirlatma";
+    /** Chair / Co-Chair görevlendirmesi: komite ve görev bildirilir. */
+    const isAssignment = decision === "gorev";
+    const assignmentRole =
+      role === "co-chair" ? "co-chair" : role === "chair-2" ? "chair-2" : "chair";
 
     if (!name || !email || !decision) {
       return NextResponse.json(
@@ -38,13 +44,14 @@ export async function POST(req: Request) {
     if (
       !isCommitteeChange &&
       !isReminder &&
+      !isAssignment &&
       decision !== "kabul" &&
       decision !== "red"
     ) {
       return NextResponse.json(
         {
           success: false,
-          error: "Karar yalnızca 'kabul', 'red', 'komite' veya 'hatirlatma' olabilir.",
+          error: "Karar yalnızca 'kabul', 'red', 'komite', 'hatirlatma' veya 'gorev' olabilir.",
         },
         { status: 400 }
       );
@@ -57,7 +64,22 @@ export async function POST(req: Request) {
       );
     }
 
-    const html = isReminder
+    if (isAssignment && !assignedCommittee) {
+      return NextResponse.json(
+        { success: false, error: "Görevlendirme için komite seçilmelidir." },
+        { status: 400 }
+      );
+    }
+
+    const html = isAssignment
+      ? renderChairAssignmentHtml({
+          name,
+          committee: String(assignedCommittee),
+          role: assignmentRole,
+          school,
+          customNote,
+        })
+      : isReminder
       ? renderPaymentReminderHtml({ name, school, customNote })
       : isCommitteeChange
       ? renderCommitteeChangeHtml({
@@ -80,7 +102,9 @@ export async function POST(req: Request) {
 
     const isAccepted = decision === "kabul";
     /** Chair kabulünde mülakat daveti gider; konu satırı da ona göre yazılır. */
-    const subject = isReminder
+    const subject = isAssignment
+      ? `ALÇAL'27 ${assignmentRole === "co-chair" ? "Co-Chair" : assignmentRole === "chair-2" ? "2. Chair" : "Chair"} Görevi — ${name}`
+      : isReminder
       ? `ALÇAL'27 Ödeme Hatırlatması — ${name}`
       : isCommitteeChange
       ? `ALÇAL'27 Komite Değişikliği — ${name}`
@@ -104,7 +128,7 @@ export async function POST(req: Request) {
     }
 
     console.log(
-      `[Mail] ${isCommitteeChange ? "Komite değişikliği" : "Karar"} maili (${String(
+      `[Mail] ${isAssignment ? "Görevlendirme" : isCommitteeChange ? "Komite değişikliği" : "Karar"} maili (${String(
         decision
       ).toUpperCase()}) başarıyla gönderildi: ${email}`
     );

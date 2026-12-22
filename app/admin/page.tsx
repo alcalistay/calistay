@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
+  Crown,
   ExternalLink,
   LogOut,
   Users,
@@ -14,6 +15,7 @@ import {
 } from "lucide-react";
 import { useAdminAuth } from "@/components/admin/admin-auth-provider";
 import { SettingsPanel } from "@/components/admin/settings-panel";
+import { ChairAssignment } from "@/components/admin/chair-assignment";
 import {
   SubmissionsTable,
   type Column,
@@ -25,6 +27,7 @@ import { cn } from "@/lib/utils";
 
 const TABS = [
   { id: "delege", label: "Delege Başvuruları", icon: Users },
+  { id: "komiteler", label: "Chair & Co-Chair", icon: Crown },
   { id: "sponsor", label: "Sponsorluk Başvuruları", icon: Building2 },
   { id: "ayarlar", label: "Site Kontrolleri & Ayarlar", icon: SlidersHorizontal },
 ] as const;
@@ -270,6 +273,8 @@ export default function AdminPage() {
               isDelegate={true}
             />
           )}
+
+          {tab === "komiteler" && <ChairAssignment />}
 
           {tab === "sponsor" && (
             <SubmissionsTable

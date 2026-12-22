@@ -1,4 +1,5 @@
 import {
+  renderChairAssignmentHtml,
   renderCommitteeChangeHtml,
   renderDecisionHtml,
   renderPaymentReminderHtml,
@@ -22,6 +23,26 @@ export async function GET(req: Request) {
   if (params.get("kind") === "hatirlatma") {
     const html = renderPaymentReminderHtml({
       name: params.get("name") || "Ceylin İmdat",
+      school: params.get("school") || "Atatürk Lisesi",
+      customNote: params.get("note") || undefined,
+    });
+
+    return new Response(html, {
+      headers: { "Content-Type": "text/html; charset=utf-8" },
+    });
+  }
+
+  // Chair / Co-Chair görevlendirme şablonu: ?kind=gorev&committee=hukuk&role=co-chair
+  if (params.get("kind") === "gorev") {
+    const html = renderChairAssignmentHtml({
+      name: params.get("name") || "Ceylin İmdat",
+      committee: params.get("committee") || "hukuk",
+      role:
+        params.get("role") === "co-chair"
+          ? "co-chair"
+          : params.get("role") === "chair-2"
+            ? "chair-2"
+            : "chair",
       school: params.get("school") || "Atatürk Lisesi",
       customNote: params.get("note") || undefined,
     });
